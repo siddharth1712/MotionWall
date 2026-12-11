@@ -110,10 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func updateIcon() {
         let paused = windows.isEmpty || windows.allSatisfy(\.isPaused)
-        let image = NSImage(systemSymbolName: paused ? "play.rectangle" : "play.rectangle.fill",
-                            accessibilityDescription: "MotionWall")
-        image?.isTemplate = true
-        statusItem?.button?.image = image
+        statusItem?.button?.image = Mark.menuBarImage(paused: paused)
     }
 
     // MARK: menu

@@ -27,7 +27,8 @@ printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 echo "Drawing the icon…"
 ICONSET="$BUILD/AppIcon.iconset"; mkdir -p "$ICONSET"
-swift "$ROOT/scripts/make-icon.swift" "$BUILD/icon-1024.png"
+swiftc -O "$ROOT/scripts/icon/main.swift" "$ROOT/Sources/Mark.swift" -o "$BUILD/make-icon"
+"$BUILD/make-icon" "$BUILD/icon-1024.png"
 for s in 16 32 128 256 512; do
   sips -z $s $s "$BUILD/icon-1024.png" --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
   sips -z $((s*2)) $((s*2)) "$BUILD/icon-1024.png" --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
