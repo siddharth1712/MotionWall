@@ -69,24 +69,39 @@ enum Samples {
         }
     }
 
-    /// Downloads a sample into a new temporary folder, checks it's exactly the expected file, and
-    /// returns its location. The caller adopts it and then removes the folder.
+    /// The downloaded copy of a sample, if it's there and the right size. Checked in full with
+    /// SHA-256 when it was downloaded.
+    static func downloaded(_ sample: SampleVideo) -> URL? {
+        let url = Library.samples.appendingPathComponent(sample.fileName)
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? -1
+        return size == sample.bytes ? url : nil
+    }
+
+    /// Downloads a sample, checks it's exactly the expected file, and keeps it in
+    /// `Library.samples`, so choosing it again needs no download.
     static func download(_ sample: SampleVideo, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("MotionWall-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let dest = dir.appendingPathComponent(sample.fileName)
-        do {
-            try await fetch(sample.url, to: dest, progress: progress)
-            let size = (try FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? Int) ?? 0
-            guard size == sample.bytes, try sha256(of: dest) == sample.sha256.lowercased() else {
-                throw NSError(domain: "MotionWall", code: 4, userInfo: [NSLocalizedDescriptionKey:
-                    "The download of \(sample.name) didn't arrive complete. Please try again."])
-            }
-            return dest
-        } catch {
-            try? FileManager.default.removeItem(at: dir)
-            throw error
+        let fm = FileManager.default
+        try fm.createDirectory(at: Library.samples, withIntermediateDirectories: true)
+        let staged = Library.samples.appendingPathComponent(".downloading-\(UUID().uuidString).mp4")
+        defer { try? fm.removeItem(at: staged) }
+        try await fetch(sample.url, to: staged, progress: progress)
+        let size = (try fm.attributesOfItem(atPath: staged.path)[.size] as? Int) ?? 0
+        guard size == sample.bytes, try sha256(of: staged) == sample.sha256.lowercased() else {
+            throw NSError(domain: "MotionWall", code: 4, userInfo: [NSLocalizedDescriptionKey:
+                "The download of \(sample.name) didn't arrive complete. Please try again."])
         }
+        let dest = Library.samples.appendingPathComponent(sample.fileName)
+        if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
+        try fm.moveItem(at: staged, to: dest)
+        return dest
+    }
+
+    /// Deletes a downloaded sample to free space, with its Smooth Loop file and still.
+    static func deleteDownload(_ sample: SampleVideo) {
+        guard let url = downloaded(sample) else { return }
+        try? FileManager.default.removeItem(at: url)
+        SmoothLoop.prune(keeping: Library.keptVideos)
+        DesktopStill.prune(keeping: Library.keptVideos)
     }
 
     private static func fetch(_ url: URL, to dest: URL, progress: @escaping @Sendable (Double) -> Void) async throws {

@@ -33,6 +33,7 @@ final class AppModel: ObservableObject {
     struct Actions {
         var chooseOwn: () -> Void = {}
         var playSample: (SampleVideo) -> Void = { _ in }
+        var deleteDownload: (SampleVideo) -> Void = { _ in }
         var togglePause: () -> Void = {}
         var playbackSettingsChanged: () -> Void = {}
         var smoothLoopChanged: () -> Void = {}
@@ -49,6 +50,8 @@ final class AppModel: ObservableObject {
     @Published var busy: String?
     @Published var preparingLoop = false
     @Published var samples = Samples.list
+    /// File names of the samples already downloaded.
+    @Published var downloaded: Set<String> = []
 
     @Published var pauseBehindFullScreen = Library.pauseBehindFullScreen {
         didSet { Library.pauseBehindFullScreen = pauseBehindFullScreen; actions.playbackSettingsChanged() }
@@ -136,7 +139,7 @@ struct WallpaperPane: View {
                 current
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Sample videos").font(.title3.weight(.semibold))
-                    Text("Click one to download it and make it your wallpaper.")
+                    Text("Click one to make it your wallpaper. Each downloads once; right-click a downloaded one to delete it.")
                         .foregroundStyle(.secondary)
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 14)], spacing: 14) {
                         ForEach(model.samples, id: \.url) { SampleCard(sample: $0, model: model) }
@@ -214,6 +217,7 @@ private struct SampleCard: View {
 
     var body: some View {
         let playing = model.wallpaper?.lastPathComponent == sample.fileName
+        let isDownloaded = model.downloaded.contains(sample.fileName)
         Button { model.actions.playSample(sample) } label: {
             VStack(alignment: .leading, spacing: 8) {
                 ZStack(alignment: .topTrailing) {
@@ -237,7 +241,8 @@ private struct SampleCard: View {
                     .strokeBorder(playing ? Color.accentColor : .white.opacity(hovering ? 0.35 : 0.08), lineWidth: playing ? 2 : 1))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(sample.name).font(.headline)
-                    Text("\(sample.description) · \(Int((Double(sample.bytes) / 1_000_000).rounded())) MB")
+                    Text("\(sample.description) · " + (isDownloaded ? "Downloaded"
+                                                                     : "\(Int((Double(sample.bytes) / 1_000_000).rounded())) MB"))
                         .font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
             }
@@ -246,7 +251,13 @@ private struct SampleCard: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .disabled(model.busy != nil || playing)
-        .help(playing ? "This is your wallpaper" : "Download and use \(sample.name)")
+        .help(playing ? "This is your wallpaper" : isDownloaded ? "Use \(sample.name)" : "Download and use \(sample.name)")
+        .contextMenu {
+            if isDownloaded {
+                Button("Delete Download") { model.actions.deleteDownload(sample) }
+                    .disabled(playing)
+            }
+        }
     }
 }
 

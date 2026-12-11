@@ -73,10 +73,21 @@ while the displays sleep.
 
 ## Pictures
 
-A picture (anything that conforms to `public.image`: PNG, JPEG, HEIC, TIFF, …) is copied like a
-video, then set as the macOS desktop picture on every screen and every Space with
-`NSWorkspace.setDesktopImageURL`. No player or window runs, so a picture costs nothing while
-it's shown. Animated GIFs show as a still picture.
+`Sources/Formats.swift`
+
+A picture (anything that conforms to `public.image`) is copied like a video, then set as the
+macOS desktop picture on every screen and every Space with `NSWorkspace.setDesktopImageURL`. No
+player or window runs, so a picture costs nothing while it's shown.
+
+- **Any format ImageIO reads.** PNG, JPEG, HEIC and TIFF are used as they are. Anything else
+  ImageIO reads (WebP, AVIF, JPEG XL, BMP, JPEG 2000, PSD, camera RAW, …) is converted once to
+  HEIC, upright, before it's copied in, since the desktop isn't guaranteed to show those.
+- **Animated pictures.** A picture with more than one frame (GIF, animated PNG or WebP, HEIC
+  sequence) is written to an H.264 video with `AVAssetWriter`, each frame held for its own delay
+  (delays under 0.02 s count as 0.1 s, as in browsers), and then plays like any video.
+  Transparent areas become black.
+- **Videos** are whatever AVFoundation plays (MP4, MOV, M4V, MPG, TS, 3GP, …). A file with no
+  playable video track, such as WebM or MKV, is refused with a message naming its format.
 
 ## The window
 
@@ -104,8 +115,13 @@ it's shown. Animated GIFs show as a still picture.
   and SHA-256; a download that doesn't match is deleted and reported, never played.
 - **Previews.** Each entry may give a small preview picture (640×400 JPEG in the repo's
   `previews/` folder, served by jsDelivr), shown on the sample's card.
-- **Playing one** downloads it to a new temporary folder, then hands it to the same code as
-  Choose Your Own, which copies it into `MotionWall/Videos`.
+- **Kept after download.** A sample downloads to `MotionWall/Samples` and stays there, so
+  choosing it again plays it at once, from that folder, with no copy. Its Smooth Loop file and
+  desktop still are kept too. **Delete Download** (right-click its card) removes all three.
+  A copy made by a version before 1.5 (in `MotionWall/Videos`) is moved there at launch.
+- **Clean-up.** Loops and stills are named after the video's name and size; whenever the
+  wallpaper changes, those of videos MotionWall no longer keeps (the current wallpaper and the
+  downloaded samples) are removed.
 
 ## Widgets
 

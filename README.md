@@ -16,8 +16,8 @@ Any video, behind your desktop icons, on every display and every Space. Free and
 - **Stays out of the way.** It pauses behind full-screen apps and while the screen is off, and lives in the menu bar, with a Dock icon only while its window is open.
 - **Works everywhere on your Mac:** every display, every Space, and while you swipe between Spaces.
 - **Can use your video on the Lock Screen** and screen saver too (optional).
-- **Pictures too:** use a PNG, JPEG, HEIC or other picture as your wallpaper when you want something still.
-- **Sample videos** to try with one click.
+- **Pictures too:** any picture macOS can open (PNG, JPEG, HEIC, WebP, AVIF, RAW and more). Animated GIFs and animated PNG or WebP files move.
+- **Sample videos** to try with one click. Each downloads once, then switches instantly.
 - **Desktop widgets:** a clock, the day and date, or your own words, in any font, right on your desktop.
 
 Needs macOS 14 Sonoma or later, on Apple silicon or Intel.
@@ -46,7 +46,10 @@ repository, and you can [build it yourself](#build-it-yourself).
 
 The first time MotionWall opens, it shows its window. Click a sample video to try it, or
 click **Choose Your Own…** and pick a video (such as an `.mp4` or `.mov`) or a picture (such as
-a `.png`, `.jpg` or `.heic`). MotionWall keeps its own copy, so you can move or delete the original.
+a `.png`, `.jpg`, `.heic`, `.webp` or `.gif`). MotionWall keeps its own copy, so you can move or delete the original.
+
+Videos can be any format macOS plays, such as MP4, MOV, M4V or MPG. macOS can't play WebM or MKV
+files, so convert those to MP4 first.
 
 After that, click the **MotionWall icon in the menu bar** (a small wavy M):
 
@@ -108,7 +111,7 @@ Good to know:
 1. If you used the Lock Screen option, click **Settings › Lock Screen › Restore…** first.
 2. Turn off **Settings › Open at login**, then choose **Quit MotionWall**.
 3. Drag **MotionWall** from Applications to the Bin.
-4. To remove its copy of your video, its prepared loop, your widgets and added fonts, delete the folder
+4. To remove its copy of your video, downloaded samples, prepared loops, your widgets and added fonts, delete the folder
    `~/Library/Application Support/MotionWall` (in Finder: **Go › Go to Folder…**, paste the path).
 
 Your desktop keeps the last still frame; pick another picture in **System Settings › Wallpaper**.
@@ -116,8 +119,9 @@ Your desktop keeps the last still frame; pick another picture in **System Settin
 ## Questions
 
 **Where do I find videos?** Choose **Wallpaper…** in the menu and click one of MotionWall's
-samples (Flow, Neon City, Night Room, Rain and Water). It downloads (2–60 MB) and starts playing.
-Any `.mp4` or `.mov` video, or any picture, works too.
+samples (Flow, Neon City, Night Room, Rain and Water). The first time, it downloads (2–60 MB);
+after that it switches instantly. To free the space, right-click a downloaded sample and choose
+**Delete Download**. Your own videos and pictures work too.
 
 **Does it use much battery?** Playing 4K video costs some power: on an Apple silicon Mac,
 MotionWall uses roughly 3–8% of one CPU core and about 20–30 MB of memory while playing,

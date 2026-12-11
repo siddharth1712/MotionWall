@@ -11,6 +11,8 @@ enum Library {
     static let folder = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/MotionWall")
     static let videos = folder.appendingPathComponent("Videos")
+    /// Downloaded sample videos, kept so choosing one again is instant.
+    static let samples = folder.appendingPathComponent("Samples")
 
     private static let defaults = UserDefaults.standard
 
@@ -41,12 +43,36 @@ enum Library {
         set { defaults.set(newValue, forKey: "smoothLoop") }
     }
 
-    /// Copies `source` into MotionWall's folder, makes it the current video, and removes the
-    /// previous copy. Runs off the main thread; large videos take a few seconds.
+    /// Videos MotionWall keeps: the current wallpaper and the downloaded samples. Their Smooth
+    /// Loop files and stills are kept too; those of anything else are removed.
+    static var keptVideos: [URL] {
+        let downloaded = (try? FileManager.default.contentsOfDirectory(at: samples, includingPropertiesForKeys: nil)) ?? []
+        return downloaded.filter { !$0.lastPathComponent.hasPrefix(".") } + [currentWallpaper].compactMap { $0 }
+    }
+
+    /// Versions before 1.5 copied a sample into `videos` like any other file and deleted it on
+    /// the next change. Moves such a copy into `samples`, so it counts as downloaded.
+    static func keepSampleCopies(of list: [SampleVideo]) {
+        let fm = FileManager.default
+        for sample in list {
+            let old = videos.appendingPathComponent(sample.fileName)
+            let size = (try? fm.attributesOfItem(atPath: old.path)[.size] as? Int) ?? -1
+            guard size == sample.bytes else { continue }
+            let new = samples.appendingPathComponent(sample.fileName)
+            try? fm.createDirectory(at: samples, withIntermediateDirectories: true)
+            guard !fm.fileExists(atPath: new.path), (try? fm.moveItem(at: old, to: new)) != nil else { continue }
+            if defaults.string(forKey: "videoPath") == old.path { defaults.set(new.path, forKey: "videoPath") }
+        }
+    }
+
+    /// Makes `source` the current wallpaper and removes the previous one. A file of your own is
+    /// copied into MotionWall's folder first; a downloaded sample is used where it is. Runs off
+    /// the main thread; large videos take a few seconds.
     static func adopt(_ source: URL) async throws -> URL {
         let fm = FileManager.default
         try fm.createDirectory(at: videos, withIntermediateDirectories: true)
-        let dest = videos.appendingPathComponent(source.lastPathComponent)
+        let isSample = source.deletingLastPathComponent().standardizedFileURL == samples.standardizedFileURL
+        let dest = isSample ? source : videos.appendingPathComponent(source.lastPathComponent)
         if source.standardizedFileURL != dest.standardizedFileURL {
             let staged = videos.appendingPathComponent(".incoming-\(UUID().uuidString)-\(source.lastPathComponent)")
             try await Task.detached { try fm.copyItem(at: source, to: staged) }.value
@@ -54,11 +80,12 @@ enum Library {
             try fm.moveItem(at: staged, to: dest)
         }
         defaults.set(dest.path, forKey: "videoPath")
-        SmoothLoop.removeAll()          // made from the previous video
         for old in (try? fm.contentsOfDirectory(at: videos, includingPropertiesForKeys: nil)) ?? []
         where old.standardizedFileURL != dest.standardizedFileURL && !old.lastPathComponent.hasPrefix(".incoming-") {
             try? fm.removeItem(at: old)
         }
+        SmoothLoop.prune(keeping: keptVideos)
+        DesktopStill.prune(keeping: keptVideos)
         return dest
     }
 }

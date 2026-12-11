@@ -131,6 +131,15 @@ final class DesktopVideoWindow {
     }
 }
 
+/// Deletes the files in `folder` whose names start with none of `keep` (and not with `except`).
+func removeFiles(in folder: URL, notStartingWith keep: [String], except: String?) {
+    for file in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] {
+        let name = file.lastPathComponent
+        if let except, name.hasPrefix(except) { continue }
+        if !keep.contains(where: { name.hasPrefix($0) }) { try? FileManager.default.removeItem(at: file) }
+    }
+}
+
 extension NSScreen {
     var displayID: CGDirectDisplayID {
         (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
@@ -174,11 +183,22 @@ enum DesktopStill {
 
     /// The still of `videoURL`'s first frame, made once and kept in `Stills`. Takes about 0.2 s
     /// for a new 4K video; nil if the frame can't be read or written.
+    static let folder = Library.folder.appendingPathComponent("Stills")
+
+    /// "<name>-<bytes>": the still's file name without its extension.
+    private static func stem(_ video: URL) -> String {
+        let size = (try? FileManager.default.attributesOfItem(atPath: video.path)[.size] as? Int) ?? 0
+        return "\(video.deletingPathExtension().lastPathComponent)-\(size)"
+    }
+
+    /// Removes stills of videos MotionWall no longer keeps.
+    static func prune(keeping videos: [URL]) {
+        removeFiles(in: folder, notStartingWith: videos.map { stem($0) + "." }, except: nil)
+    }
+
     static func still(for videoURL: URL) async -> URL? {
-        let dir = Library.folder.appendingPathComponent("Stills")
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let size = (try? FileManager.default.attributesOfItem(atPath: videoURL.path)[.size] as? Int) ?? 0
-        let still = dir.appendingPathComponent("\(videoURL.deletingPathExtension().lastPathComponent)-\(size).png")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let still = folder.appendingPathComponent("\(stem(videoURL)).png")
         if FileManager.default.fileExists(atPath: still.path) { return still }
         let gen = AVAssetImageGenerator(asset: AVURLAsset(url: videoURL))
         gen.appliesPreferredTrackTransform = true
@@ -240,9 +260,7 @@ enum SmoothLoop {
     /// Where the rendered loop for this video and size lives. The name records what it was made
     /// from, so a different video, a changed file or a bigger display gets a new render.
     static func file(for video: URL, target: CGSize) -> URL {
-        let bytes = (try? FileManager.default.attributesOfItem(atPath: video.path)[.size] as? Int) ?? 0
-        let name = "\(video.deletingPathExtension().lastPathComponent)-\(bytes)-\(Int(target.width))x\(Int(target.height))-v1.mp4"
-        return folder.appendingPathComponent(name)
+        folder.appendingPathComponent("\(fileStem(video))\(Int(target.width))x\(Int(target.height))-v1.mp4")
     }
 
     static func existing(for video: URL, target: CGSize) -> URL? {
@@ -275,16 +293,24 @@ enum SmoothLoop {
         }
         if let lastError { throw lastError }
         try FileManager.default.moveItem(at: staged, to: dest)
+        // A loop made for this video at another display size is no longer needed.
+        let prefix = fileStem(video)
         for old in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        where old != dest && !old.lastPathComponent.hasPrefix(".rendering-") {
+        where old != dest && old.lastPathComponent.hasPrefix(prefix) {
             try? FileManager.default.removeItem(at: old)
         }
         return dest
     }
 
-    /// Removes every rendered loop, for example when a new video is chosen.
-    static func removeAll() {
-        try? FileManager.default.removeItem(at: folder)
+    /// "<name>-<bytes>-": the start of every loop file made from `video`.
+    static func fileStem(_ video: URL) -> String {
+        let bytes = (try? FileManager.default.attributesOfItem(atPath: video.path)[.size] as? Int) ?? 0
+        return "\(video.deletingPathExtension().lastPathComponent)-\(bytes)-"
+    }
+
+    /// Removes loops made from videos MotionWall no longer keeps.
+    static func prune(keeping videos: [URL]) {
+        removeFiles(in: folder, notStartingWith: videos.map(fileStem), except: ".rendering-")
     }
 
     private static func export(_ asset: AVAsset, _ composition: AVVideoComposition, preset: String, to url: URL) async throws {

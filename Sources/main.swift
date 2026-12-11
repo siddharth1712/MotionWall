@@ -42,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateIcon()
 
         WidgetFonts.registerAll()
+        Library.keepSampleCopies(of: Samples.builtIn)
         widgets = WidgetOverlay()
         connectWindow()
 
@@ -249,6 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             AppModel.shared.actions = AppModel.Actions(
                 chooseOwn: { [weak self] in self?.chooseWallpaper() },
                 playSample: { [weak self] in self?.downloadAndPlay($0) },
+                deleteDownload: { [weak self] in Samples.deleteDownload($0); self?.syncModel() },
                 togglePause: { [weak self] in self?.togglePause() },
                 playbackSettingsChanged: { [weak self] in self?.updatePause() },
                 smoothLoopChanged: { [weak self] in
@@ -271,6 +273,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             m.paused = userPaused
             m.busy = busyMessage
             m.preparingLoop = loopRender != nil
+            m.downloaded = Set(Samples.list.compactMap { Samples.downloaded($0)?.lastPathComponent })
         }
     }
 
@@ -285,21 +288,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.activate()
         guard panel.runModal() == .OK, let source = panel.url else { return }
         Task { @MainActor in
-            setBusy("Copying \(source.lastPathComponent)…")
+            setBusy("Preparing \(source.lastPathComponent)…")
             defer { setBusy(nil) }
             do {
-                if Library.isPicture(source) {
-                    guard let image = CGImageSourceCreateWithURL(source as CFURL, nil),
-                          CGImageSourceGetCount(image) > 0 else {
-                        alert("MotionWall can't open that picture", "Choose a picture such as a .png, .jpg or .heic file."); return
-                    }
-                } else {
-                    let tracks = try await AVURLAsset(url: source).loadTracks(withMediaType: .video)
-                    guard !tracks.isEmpty else {
-                        alert("That file has no video", "Choose a video such as an .mp4 or .mov, or a picture."); return
-                    }
-                }
-                let video = try await Library.adopt(source)
+                // Unusual picture formats become HEIC and animated pictures become videos, in a
+                // temporary folder that's removed once MotionWall has its own copy.
+                let prepared = try await WallpaperFormats.prepare(source)
+                let file: URL
+                switch prepared { case .picture(let url), .video(let url): file = url }
+                defer { if file != source { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) } }
+                let video = try await Library.adopt(file)
                 userPaused = false
                 play(video)
                 offerLoginItemOnce()
@@ -310,6 +308,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func downloadAndPlay(_ sample: SampleVideo) {
+        if let file = Samples.downloaded(sample) {          // downloaded before: no waiting
+            Task { @MainActor in
+                do {
+                    let video = try await Library.adopt(file)
+                    userPaused = false
+                    play(video)
+                } catch {
+                    alert("MotionWall couldn't use \(sample.name)", error.localizedDescription)
+                }
+            }
+            return
+        }
         Task { @MainActor in
             setBusy("Downloading \(sample.name)…")
             defer { setBusy(nil) }
@@ -320,8 +330,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         me.setBusy("Downloading \(sample.name)… \(Int(fraction * 100))%")
                     }
                 }
-                defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-                setBusy("Copying \(sample.name)…")
                 let video = try await Library.adopt(file)
                 userPaused = false
                 play(video)
