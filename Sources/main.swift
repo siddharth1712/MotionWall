@@ -171,6 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if loopRender != nil { menu.addItem(disabled("Preparing Smooth Loop…")) }
         menu.addItem(item("Choose Video…", #selector(chooseVideo), key: "o"))
+        menu.addItem(samplesMenu())
         if Library.currentVideo != nil {
             menu.addItem(item(userPaused ? "Resume" : "Pause", #selector(togglePause), key: "p"))
         }
@@ -246,6 +247,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 offerLoginItemOnce()
             } catch {
                 alert("MotionWall couldn't use that video", error.localizedDescription)
+            }
+        }
+    }
+
+    // MARK: sample videos
+
+    private func samplesMenu() -> NSMenuItem {
+        let parent = NSMenuItem(title: "Sample Videos", action: nil, keyEquivalent: "")
+        let sub = NSMenu()
+        let playing = Library.currentVideo?.lastPathComponent
+        for (i, sample) in Samples.list.enumerated() {
+            let mb = Int((Double(sample.bytes) / 1_000_000).rounded())
+            let entry = item("\(sample.name): \(sample.description) (\(mb) MB)", #selector(playSample(_:)),
+                             on: playing == sample.fileName)
+            entry.tag = i
+            if busyMessage != nil { entry.action = nil }       // one download or copy at a time
+            sub.addItem(entry)
+        }
+        parent.submenu = sub
+        Task { @MainActor in await Samples.refreshOnce() }      // picks up new samples for next time
+        return parent
+    }
+
+    @objc private func playSample(_ sender: NSMenuItem) {
+        guard Samples.list.indices.contains(sender.tag) else { return }
+        downloadAndPlay(Samples.list[sender.tag])
+    }
+
+    private func downloadAndPlay(_ sample: SampleVideo) {
+        Task { @MainActor in
+            setBusy("Downloading \(sample.name)…")
+            defer { setBusy(nil) }
+            do {
+                nonisolated(unsafe) let me = self      // progress arrives on the main thread
+                let file = try await Samples.download(sample) { fraction in
+                    DispatchQueue.main.async {
+                        me.setBusy("Downloading \(sample.name)… \(Int(fraction * 100))%")
+                    }
+                }
+                defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+                setBusy("Copying \(sample.name)…")
+                let video = try await Library.adopt(file)
+                userPaused = false
+                play(video)
+                offerLoginItemOnce()
+            } catch {
+                alert("MotionWall couldn't download \(sample.name)",
+                      "\(error.localizedDescription)\n\nCheck your internet connection and try again.")
             }
         }
     }
@@ -328,14 +377,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func showWelcome() {
         guard !Library.hasShownWelcome || Library.currentVideo == nil else { return }
         Library.hasShownWelcome = true
-        if confirm("Welcome to MotionWall",
+        switch choose("Welcome to MotionWall",
                    """
                    MotionWall plays a video behind your desktop icons, on every display and every Space.
 
-                   Choose a video to start. You can change it, pause it, or quit any time from the \
-                   MotionWall icon in the menu bar.
-                   """, button: "Choose Video…") {
-            chooseVideo()
+                   Choose a video of your own, or try one of MotionWall's sample videos. You can \
+                   change it, pause it, or quit any time from the MotionWall icon in the menu bar.
+                   """, buttons: ["Choose Video…", "Try a Sample", "Later"]) {
+        case 0: chooseVideo()
+        case 1: if let first = Samples.list.first { downloadAndPlay(first) }
+        default: break
         }
     }
 
@@ -362,6 +413,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         a.messageText = title
         a.informativeText = text
         a.runModal()
+    }
+
+    /// Shows an alert with these buttons and returns the index of the one clicked.
+    private func choose(_ title: String, _ text: String, buttons: [String]) -> Int {
+        NSApp.activate()
+        let a = NSAlert()
+        a.messageText = title
+        a.informativeText = text
+        buttons.forEach { a.addButton(withTitle: $0) }
+        return a.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
     }
 
     private func confirm(_ title: String, _ text: String, button: String) -> Bool {

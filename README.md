@@ -51,6 +51,7 @@ wavy M):
 | Menu item | What it does |
 | --- | --- |
 | **Choose Video…** | Switch to a different video. |
+| **Sample Videos** | Download and play one of MotionWall's sample wallpapers. |
 | **Pause / Resume** | Stop or restart the video. |
 | **Pause Behind Full-Screen Apps** | Saves battery while you work in a full-screen app. **Only on That Display** keeps other screens playing. |
 | **Smooth Loop** | Blends the end of the video into its start. Turn it off for videos that already loop perfectly. |
@@ -106,6 +107,9 @@ Good to know:
 Your desktop keeps the last still frame; pick another picture in **System Settings › Wallpaper**.
 
 ## Questions
+
+**Where do I find videos?** Choose **Sample Videos** in the menu to try one of MotionWall's
+samples. It downloads (15–60 MB) and starts playing. Any `.mp4` or `.mov` video works too.
 
 **Does it use much battery?** Playing 4K video costs some power: on an Apple silicon Mac,
 MotionWall uses roughly 3–8% of one CPU core and about 20–30 MB of memory while playing,

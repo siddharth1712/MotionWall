@@ -71,6 +71,19 @@ switches and quits (immediately and over the next half second, because the
 window list lags the animation), plus once a second. MotionWall also pauses
 while the displays sleep.
 
+## Sample videos
+
+`Sources/Samples.swift`
+
+- **The list** is `samples.json` in the
+  [motionwall-media](https://github.com/siddharth1712/motionwall-media) repo, read once per
+  launch when the menu opens, so samples can change without an app update. A built-in copy is
+  used until it loads, or if it can't.
+- **The videos** are files on that repo's `samples-v1` release. Each entry gives the exact size
+  and SHA-256; a download that doesn't match is deleted and reported, never played.
+- **Playing one** downloads it to a new temporary folder, then hands it to the same code as
+  Choose Video, which copies it into `MotionWall/Videos`.
+
 ## Widgets
 
 `Sources/WidgetStore.swift`, `Sources/WidgetOverlay.swift`, `Sources/WidgetsWindow.swift`

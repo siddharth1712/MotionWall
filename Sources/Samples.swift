@@ -1,0 +1,118 @@
+// Sample videos people can try with one click. The list lives in the motionwall-media repo, so
+// samples can be added or swapped without a new app release; the copy below is used until it
+// loads (or if it can't). The videos are files on that repo's "samples-v1" release.
+
+import CryptoKit
+import Foundation
+
+struct SampleVideo: Codable, Equatable {
+    let name: String
+    let description: String
+    let url: URL
+    let bytes: Int
+    let sha256: String
+
+    /// The file name MotionWall saves it as, which is also what the menu shows as playing.
+    var fileName: String { "\(name).mp4" }
+}
+
+enum Samples {
+    static let listURL = URL(string: "https://raw.githubusercontent.com/siddharth1712/motionwall-media/main/samples.json")!
+    private static let release = "https://github.com/siddharth1712/motionwall-media/releases/download/samples-v1/"
+
+    static let builtIn: [SampleVideo] = [
+        SampleVideo(name: "Flow", description: "Slow blue brushstrokes in the dark",
+                    url: URL(string: release + "Flow.mp4")!, bytes: 45_323_676,
+                    sha256: "dad7ce538700a63b4641b0420990e2c3278688f16b60d0c6193e05aa777f2554"),
+        SampleVideo(name: "Rain", description: "Rain on a corner shop in a forest",
+                    url: URL(string: release + "Rain.mp4")!, bytes: 13_473_740,
+                    sha256: "f949737a78a3f6a93e70ff79b0884e8a3dac940eed7dcab16400931a9bf6e001"),
+        SampleVideo(name: "Water", description: "Calm water",
+                    url: URL(string: release + "Water.mp4")!, bytes: 56_876_999,
+                    sha256: "d9f50338cec108b6690ae452c37f03161d52fb39e8420ebb9b7265e5fa7349b5"),
+    ]
+
+    /// Read and replaced on the main thread only.
+    private(set) static var list = builtIn
+    private static var refreshed = false
+
+    /// Loads the current list once per launch. Keeps the built-in list if it can't.
+    @MainActor static func refreshOnce() async {
+        guard !refreshed else { return }
+        refreshed = true
+        struct Manifest: Decodable { let samples: [SampleVideo] }
+        do {
+            var request = URLRequest(url: listURL, timeoutInterval: 15)
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return }
+            let samples = try JSONDecoder().decode(Manifest.self, from: data).samples
+                .filter { $0.url.scheme == "https" && $0.bytes > 0 && $0.sha256.count == 64 && !$0.name.contains("/") }
+            if !samples.isEmpty { list = samples }
+        } catch {
+            NSLog("MotionWall: couldn't load the sample list: \(error)")
+        }
+    }
+
+    /// Downloads a sample into a new temporary folder, checks it's exactly the expected file, and
+    /// returns its location. The caller adopts it and then removes the folder.
+    static func download(_ sample: SampleVideo, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("MotionWall-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dest = dir.appendingPathComponent(sample.fileName)
+        do {
+            try await fetch(sample.url, to: dest, progress: progress)
+            let size = (try FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? Int) ?? 0
+            guard size == sample.bytes, try sha256(of: dest) == sample.sha256.lowercased() else {
+                throw NSError(domain: "MotionWall", code: 4, userInfo: [NSLocalizedDescriptionKey:
+                    "The download of \(sample.name) didn't arrive complete. Please try again."])
+            }
+            return dest
+        } catch {
+            try? FileManager.default.removeItem(at: dir)
+            throw error
+        }
+    }
+
+    private static func fetch(_ url: URL, to dest: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+        final class Box: @unchecked Sendable { var task: URLSessionDownloadTask?; var timer: Timer? }
+        let box = Box()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+                let task = URLSession.shared.downloadTask(with: url) { tmp, response, error in
+                    // `tmp` is deleted when this returns, so move it now.
+                    let result: Result<Void, Error>
+                    if let error {
+                        result = .failure(error)
+                    } else if let code = (response as? HTTPURLResponse)?.statusCode, code != 200 {
+                        result = .failure(NSError(domain: "MotionWall", code: code, userInfo: [NSLocalizedDescriptionKey:
+                            "The server answered \(code)."]))
+                    } else if let tmp {
+                        result = Result { try FileManager.default.moveItem(at: tmp, to: dest) }
+                    } else {
+                        result = .failure(URLError(.unknown))
+                    }
+                    DispatchQueue.main.async { box.timer?.invalidate() }
+                    done.resume(with: result)
+                }
+                box.task = task
+                DispatchQueue.main.async {
+                    box.timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
+                        progress(task.progress.fractionCompleted)
+                    }
+                }
+                task.resume()
+            }
+        } onCancel: {
+            box.task?.cancel()
+        }
+    }
+
+    private static func sha256(of url: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var hash = SHA256()
+        while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty { hash.update(data: chunk) }
+        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+}
