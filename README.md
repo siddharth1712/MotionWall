@@ -1,0 +1,126 @@
+<p align="center"><img src="docs/icon.png" width="128" height="128" alt="MotionWall icon"></p>
+
+<h1 align="center">MotionWall</h1>
+
+<p align="center"><b>Video wallpapers for your Mac.</b><br>
+Any video, behind your desktop icons, on every display and every Space. Free and open source.</p>
+
+<p align="center"><a href="https://github.com/siddharth1712/MotionWall/releases/latest/download/MotionWall.dmg"><b>Download MotionWall for Mac</b></a> · <a href="https://wemadethis.in/siddharth/motionwall">Website</a></p>
+
+---
+
+## What it does
+
+- **Plays your video as the wallpaper**, behind your desktop icons. Clicks still go to the desktop.
+- **Loops smoothly.** MotionWall blends the end of the video into its start, so it doesn't jump when it starts over.
+- **Stays out of the way.** It pauses behind full-screen apps and while the screen is off, and lives in the menu bar with no Dock icon.
+- **Works everywhere on your Mac:** every display, every Space, and while you swipe between Spaces.
+- **Can use your video on the Lock Screen** and screen saver too (optional).
+
+Needs macOS 14 Sonoma or later, on Apple silicon or Intel.
+
+## Install
+
+1. **[Download MotionWall.dmg](https://github.com/siddharth1712/MotionWall/releases/latest/download/MotionWall.dmg)** and open it.
+2. **Drag MotionWall into your Applications folder.**
+3. **Open MotionWall** from Applications.
+
+### The first time you open it
+
+MotionWall is free and isn't sold through Apple, so the first time, macOS says it
+**“can't be opened because Apple cannot check it for malicious software”** (or
+“Apple could not verify…”). This is expected. To allow it once:
+
+1. Click **Done** (or **OK**) on that message.
+2. Open **System Settings › Privacy & Security**.
+3. Scroll down to the message about MotionWall and click **Open Anyway**.
+4. Confirm with your password or Touch ID, then click **Open**.
+
+You only do this once. If you'd rather check the code first, it's all in this
+repository, and you can [build it yourself](#build-it-yourself).
+
+## Use it
+
+When MotionWall opens, it asks you to **choose a video**. Pick any `.mp4` or
+`.mov`. MotionWall keeps its own copy, so you can move or delete the original.
+
+After that, everything is in the **MotionWall icon in the menu bar** (a small
+play button):
+
+| Menu item | What it does |
+| --- | --- |
+| **Choose Video…** | Switch to a different video. |
+| **Pause / Resume** | Stop or restart the video. |
+| **Pause Behind Full-Screen Apps** | Saves battery while you work in a full-screen app. **Only on That Display** keeps other screens playing. |
+| **Smooth Loop** | Blends the end of the video into its start. Turn it off for videos that already loop perfectly. |
+| **Open at Login** | Start MotionWall whenever you log in. |
+| **Lock Screen › Use This Video on the Lock Screen…** | Also show your video on the Lock Screen and screen saver (see below). |
+| **Quit MotionWall** | Stops the video. Your desktop keeps a still frame of it. |
+
+**Good videos for a wallpaper:** 4K or 1080p, 10–60 seconds, without hard cuts.
+Slow, ambient footage looks best. Use videos you have the right to use.
+
+## Lock Screen (optional)
+
+macOS doesn't let apps draw on the Lock Screen. Instead, **Lock Screen › Use
+This Video on the Lock Screen…** adds your video to macOS's own list of moving
+wallpapers and selects it, so macOS plays it on the Lock Screen and screen saver
+itself, even when MotionWall isn't running. It takes a minute or two.
+
+Good to know:
+
+- It changes macOS wallpaper settings that Apple doesn't document. A macOS update can undo it; if that happens, just choose it again.
+- MotionWall saves your settings the first time. **Lock Screen › Restore Original Lock Screen…** puts them back.
+- The video appears in **System Settings › Wallpaper** under **MotionWall**.
+- To check it, lock your Mac with **Control-Command-Q**.
+
+## Uninstall
+
+1. If you used the Lock Screen option, choose **Lock Screen › Restore Original Lock Screen…** first.
+2. Turn off **Open at Login**, then choose **Quit MotionWall**.
+3. Drag **MotionWall** from Applications to the Bin.
+4. To remove its copy of your video and its settings, delete the folder
+   `~/Library/Application Support/MotionWall` (in Finder: **Go › Go to Folder…**, paste the path).
+
+Your desktop keeps the last still frame; pick another picture in **System Settings › Wallpaper**.
+
+## Questions
+
+**Does it use much battery?** Playing 4K video costs some power: on an Apple silicon Mac,
+MotionWall uses roughly 3–15% of one CPU core while playing, depending on the video and
+whether Smooth Loop is on. It pauses behind full-screen apps and while the screen is off.
+For the lowest use, choose an HEVC (H.265) video and turn off Smooth Loop if your video
+already loops.
+
+**The swipe between Spaces shows a still picture for a moment.** That's on purpose: while
+macOS animates the swipe it shows each Space's desktop picture, so MotionWall sets that
+picture to a frame of your video instead of leaving it black.
+
+**My video jumps or flashes when it loops.** Leave **Smooth Loop** on. If the video's first
+and last frames are very different, the blend can still show as a brief softening.
+
+**Can I use a YouTube video?** Download it with a tool you trust (and have the right to use
+it), then choose the file.
+
+## Build it yourself
+
+You need Apple's free Command Line Tools (`xcode-select --install`), not the full Xcode.
+
+```bash
+git clone https://github.com/siddharth1712/MotionWall.git
+cd MotionWall
+scripts/build.sh
+open build/MotionWall.app
+```
+
+The build script makes `build/MotionWall.app` (Apple silicon and Intel) and, in
+`dist/`, the `MotionWall.dmg` and `MotionWall.zip` used for releases. See
+[docs/how-it-works.md](docs/how-it-works.md) for the techniques behind it.
+
+## Status
+
+Version 1.0. Tested on macOS 26 on Apple silicon. The Intel build compiles but hasn't
+been tested on an Intel Mac yet; reports are welcome in
+[Issues](https://github.com/siddharth1712/MotionWall/issues).
+
+MotionWall isn't affiliated with Apple. [MIT License](LICENSE).

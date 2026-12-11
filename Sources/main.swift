@@ -1,0 +1,328 @@
+// MotionWall: a video wallpaper for macOS. Lives in the menu bar.
+
+import AppKit
+import AVFoundation
+import ServiceManagement
+import UniformTypeIdentifiers
+
+let projectURL = URL(string: "https://github.com/siddharth1712/MotionWall")!
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private var windows: [DesktopVideoWindow] = []
+    private var loop: LoopVideo?
+    private var statusItem: NSStatusItem!
+    private var checkTimer: Timer?
+    private var userPaused = false
+    /// Shown greyed out at the top of the menu while something slow runs.
+    private var busyMessage: String?
+    private var activity: NSObjectProtocol?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // A second copy (for example opened by hand while the login item runs) hands over and quits.
+        let me = ProcessInfo.processInfo.processIdentifier
+        if let other = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
+            .first(where: { $0.processIdentifier != me }) {
+            other.activate()
+            NSApp.terminate(nil)
+            return
+        }
+        // Keep macOS from App-Napping a background app, which delays redraws.
+        activity = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiatedAllowingIdleSystemSleep], reason: "Playing the video wallpaper")
+
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        let menu = NSMenu()
+        menu.delegate = self
+        statusItem.menu = menu
+        updateIcon()
+
+        NotificationCenter.default.addObserver(self, selector: #selector(rebuildWindows),
+                                               name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        let ws = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.activeSpaceDidChangeNotification,
+                     NSWorkspace.didActivateApplicationNotification,
+                     NSWorkspace.didTerminateApplicationNotification] {
+            ws.addObserver(self, selector: #selector(updatePauseSoon), name: name, object: nil)
+        }
+        // macOS keeps a desktop picture per Space; give each Space the still when you reach it.
+        ws.addObserver(self, selector: #selector(applyDesktopStill),
+                       name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+        // Pause while the screen is off or the Mac is locked by sleep; resume after.
+        for (name, paused) in [(NSWorkspace.screensDidSleepNotification, true), (NSWorkspace.screensDidWakeNotification, false)] {
+            ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.screensAsleep = paused; self?.updatePause()
+            }
+        }
+        // Entering full screen animates after those events fire, so also check once a second.
+        checkTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.updatePause() }
+        checkTimer?.tolerance = 0.3
+
+        if let video = Library.currentVideo {
+            play(video)
+        } else {
+            DispatchQueue.main.async { self.showWelcome() }
+        }
+    }
+    private var screensAsleep = false
+
+    // MARK: playback
+
+    private func play(_ video: URL) {
+        Task { @MainActor in
+            do {
+                loop = try await makeLoop(url: video, crossfade: Library.smoothLoop)
+                rebuildWindows()
+                DesktopStill.apply(videoURL: video)
+            } catch {
+                alert("MotionWall can't play this video", "\(video.lastPathComponent): \(error.localizedDescription)")
+            }
+        }
+    }
+
+    @objc private func rebuildWindows() {
+        windows.forEach { $0.close() }
+        windows = []
+        guard let loop else { return }
+        windows = NSScreen.screens.map { DesktopVideoWindow(screen: $0, loop: loop) }
+        updatePause()
+    }
+
+    @objc private func applyDesktopStill() {
+        if let video = Library.currentVideo, loop != nil { DesktopStill.apply(videoURL: video) }
+    }
+
+    /// The window list lags the swipe animation slightly, so check now and a few more times.
+    @objc private func updatePauseSoon() {
+        updatePause()
+        for delay in [0.1, 0.25, 0.5] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.updatePause() }
+        }
+    }
+
+    private func updatePause() {
+        let covered = Library.pauseBehindFullScreen ? FullscreenDetector.coveredDisplays() : []
+        for w in windows {
+            let behindFullScreen = Library.pauseOnlyThatDisplay ? covered.contains(w.displayID) : !covered.isEmpty
+            w.setPaused(userPaused || screensAsleep || behindFullScreen)
+        }
+        updateIcon()
+    }
+
+    private func updateIcon() {
+        let paused = windows.isEmpty || windows.allSatisfy(\.isPaused)
+        let image = NSImage(systemSymbolName: paused ? "play.rectangle" : "play.rectangle.fill",
+                            accessibilityDescription: "MotionWall")
+        image?.isTemplate = true
+        statusItem?.button?.image = image
+    }
+
+    // MARK: menu
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        if let busyMessage { menu.addItem(disabled(busyMessage)) ; menu.addItem(.separator()) }
+
+        if let video = Library.currentVideo {
+            menu.addItem(disabled("Playing: \(video.deletingPathExtension().lastPathComponent)"))
+        } else {
+            menu.addItem(disabled("No video chosen"))
+        }
+        menu.addItem(item("Choose Video…", #selector(chooseVideo), key: "o"))
+        if Library.currentVideo != nil {
+            menu.addItem(item(userPaused ? "Resume" : "Pause", #selector(togglePause), key: "p"))
+        }
+        menu.addItem(.separator())
+
+        menu.addItem(item("Pause Behind Full-Screen Apps", #selector(toggleFullScreenPause), on: Library.pauseBehindFullScreen))
+        let only = item("Only on That Display", #selector(toggleOnlyThatDisplay), on: Library.pauseOnlyThatDisplay)
+        only.indentationLevel = 1
+        only.isEnabled = Library.pauseBehindFullScreen
+        menu.addItem(only)
+        menu.addItem(item("Smooth Loop", #selector(toggleSmoothLoop), on: Library.smoothLoop))
+        menu.addItem(item("Open at Login", #selector(toggleLogin), on: SMAppService.mainApp.status == .enabled))
+        menu.addItem(.separator())
+
+        let lock = NSMenuItem(title: "Lock Screen", action: nil, keyEquivalent: "")
+        let sub = NSMenu()
+        let use = item("Use This Video on the Lock Screen…", #selector(useOnLockScreen))
+        use.isEnabled = Library.currentVideo != nil && busyMessage == nil
+        sub.addItem(use)
+        let restore = item("Restore Original Lock Screen…", #selector(restoreLockScreen))
+        restore.isEnabled = LockScreenInstaller.real().hasBackup && busyMessage == nil
+        sub.addItem(restore)
+        lock.submenu = sub
+        menu.addItem(lock)
+        menu.addItem(.separator())
+
+        menu.addItem(item("Help", #selector(openHelp)))
+        menu.addItem(item("About MotionWall", #selector(about)))
+        menu.addItem(item("Quit MotionWall", #selector(NSApplication.terminate(_:)), key: "q", target: NSApp))
+    }
+
+    private func item(_ title: String, _ action: Selector, key: String = "", on: Bool? = nil, target: AnyObject? = nil) -> NSMenuItem {
+        let i = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        i.target = target ?? self
+        if let on { i.state = on ? .on : .off }
+        return i
+    }
+
+    private func disabled(_ title: String) -> NSMenuItem {
+        let i = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        i.isEnabled = false
+        return i
+    }
+
+    // MARK: actions
+
+    @objc private func chooseVideo() {
+        let panel = NSOpenPanel()
+        panel.title = "Choose a video for your wallpaper"
+        panel.prompt = "Use as Wallpaper"
+        panel.allowedContentTypes = [.movie]
+        panel.allowsMultipleSelection = false
+        NSApp.activate()
+        guard panel.runModal() == .OK, let source = panel.url else { return }
+        Task { @MainActor in
+            setBusy("Copying \(source.lastPathComponent)…")
+            defer { setBusy(nil) }
+            do {
+                let tracks = try await AVURLAsset(url: source).loadTracks(withMediaType: .video)
+                guard !tracks.isEmpty else {
+                    alert("That file has no video", "Choose a video file such as an .mp4 or .mov."); return
+                }
+                let video = try await Library.adopt(source)
+                userPaused = false
+                play(video)
+                offerLoginItemOnce()
+            } catch {
+                alert("MotionWall couldn't use that video", error.localizedDescription)
+            }
+        }
+    }
+
+    @objc private func togglePause() { userPaused.toggle(); updatePause() }
+    @objc private func toggleFullScreenPause() { Library.pauseBehindFullScreen.toggle(); updatePause() }
+    @objc private func toggleOnlyThatDisplay() { Library.pauseOnlyThatDisplay.toggle(); updatePause() }
+    @objc private func toggleSmoothLoop() {
+        Library.smoothLoop.toggle()
+        if let video = Library.currentVideo { play(video) }
+    }
+
+    @objc private func toggleLogin() {
+        let service = SMAppService.mainApp
+        do {
+            if service.status == .enabled { try service.unregister() } else { try service.register() }
+        } catch {
+            alert("MotionWall couldn't change Open at Login", error.localizedDescription)
+        }
+        if service.status == .requiresApproval {
+            alert("Allow MotionWall in Login Items",
+                  "macOS needs your OK. In the window that opens, turn on MotionWall under “Open at Login”.")
+            SMAppService.openSystemSettingsLoginItems()
+        }
+    }
+
+    @objc private func useOnLockScreen() {
+        guard let video = Library.currentVideo else { return }
+        let name = video.deletingPathExtension().lastPathComponent
+        guard confirm("Use “\(name)” on the Lock Screen?",
+                      """
+                      MotionWall adds this video to macOS's wallpaper list and selects it for the Lock Screen \
+                      and screen saver. macOS plays it there itself, even when MotionWall isn't running.
+
+                      This takes a minute or two. It changes macOS wallpaper settings that Apple doesn't \
+                      document, so a macOS update could undo it. MotionWall saves your current settings first, \
+                      so you can choose Lock Screen › Restore Original Lock Screen at any time.
+                      """, button: "Use on Lock Screen") else { return }
+        Task { @MainActor in
+            defer { setBusy(nil) }
+            do {
+                try await LockScreenInstaller.real().install(video: video) { step in
+                    Task { @MainActor in self.setBusy("Lock Screen: \(step)") }
+                }
+                DesktopStill.apply(videoURL: video)    // the desktop keeps showing MotionWall's still
+                alert("Done", "Lock your Mac (Control-Command-Q) to see “\(name)” on the Lock Screen.")
+            } catch {
+                alert("MotionWall couldn't set the Lock Screen", "\(error)")
+            }
+        }
+    }
+
+    @objc private func restoreLockScreen() {
+        guard confirm("Restore your original Lock Screen?",
+                      "This puts back the wallpaper settings MotionWall saved before it first changed the Lock Screen, and removes MotionWall's video from macOS's wallpaper list.",
+                      button: "Restore") else { return }
+        do {
+            try LockScreenInstaller.real().restore()
+            if let video = Library.currentVideo, loop != nil { DesktopStill.apply(videoURL: video) }
+            alert("Restored", "Your original Lock Screen is back.")
+        } catch {
+            alert("MotionWall couldn't restore the Lock Screen", "\(error)")
+        }
+    }
+
+    @objc private func openHelp() { NSWorkspace.shared.open(projectURL.appendingPathComponent("#readme")) }
+
+    @objc private func about() {
+        NSApp.activate()
+        NSApp.orderFrontStandardAboutPanel(options: [
+            .credits: NSAttributedString(string: "A video wallpaper for macOS.\n\(projectURL.absoluteString)"),
+        ])
+    }
+
+    // MARK: first run
+
+    private func showWelcome() {
+        guard !Library.hasShownWelcome || Library.currentVideo == nil else { return }
+        Library.hasShownWelcome = true
+        if confirm("Welcome to MotionWall",
+                   """
+                   MotionWall plays a video behind your desktop icons, on every display and every Space.
+
+                   Choose a video to start. You can change it, pause it, or quit any time from the \
+                   MotionWall icon in the menu bar.
+                   """, button: "Choose Video…") {
+            chooseVideo()
+        }
+    }
+
+    private func offerLoginItemOnce() {
+        guard SMAppService.mainApp.status != .enabled, !UserDefaults.standard.bool(forKey: "askedLogin") else { return }
+        UserDefaults.standard.set(true, forKey: "askedLogin")
+        if confirm("Open MotionWall at login?",
+                   "Your video wallpaper starts by itself whenever you log in. You can change this later from the menu bar.",
+                   button: "Open at Login") {
+            toggleLogin()
+        }
+    }
+
+    // MARK: helpers
+
+    private func setBusy(_ message: String?) {
+        busyMessage = message
+        statusItem.button?.appearsDisabled = message != nil
+    }
+
+    private func alert(_ title: String, _ text: String) {
+        NSApp.activate()
+        let a = NSAlert()
+        a.messageText = title
+        a.informativeText = text
+        a.runModal()
+    }
+
+    private func confirm(_ title: String, _ text: String, button: String) -> Bool {
+        NSApp.activate()
+        let a = NSAlert()
+        a.messageText = title
+        a.informativeText = text
+        a.addButton(withTitle: button)
+        a.addButton(withTitle: "Cancel")
+        return a.runModal() == .alertFirstButtonReturn
+    }
+}
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.run()

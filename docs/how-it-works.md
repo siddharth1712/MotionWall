@@ -1,0 +1,91 @@
+# How MotionWall works
+
+MotionWall uses only public AppKit and AVFoundation APIs for the desktop, and
+macOS's own wallpaper files for the optional Lock Screen feature.
+
+## The desktop video
+
+`Sources/Player.swift`
+
+- **One window per display.** A borderless `NSWindow` at
+  `CGWindowLevelForKey(.desktopWindow) + 1`: just above the desktop picture,
+  below the desktop icons. It ignores mouse events, so clicks reach the desktop.
+- **Every Space.** `collectionBehavior` is `canJoinAllSpaces`, `stationary`,
+  `ignoresCycle` and `fullScreenAuxiliary`: the window is on every Space, stays
+  put in Mission Control, is skipped by Cmd-\`, and may sit next to full-screen
+  apps.
+- **Playback.** `AVQueuePlayer` with `AVPlayerLooper`, drawn by an
+  `AVPlayerLayer` with aspect-fill. Muted, and it never keeps the display awake.
+- **Shown without taking focus.** The window starts transparent, is ordered
+  front with `orderFrontRegardless`, and fades in.
+
+### Seamless loops
+
+`makeLoop(url:crossfade:)`
+
+1. **Video track only.** If a file's sound track is even slightly shorter than
+   its picture (14.98 s against 15 s is common), `AVPlayerLooper` freezes the
+   picture for about 100 ms at every loop point. MotionWall builds an
+   `AVMutableComposition` from the video track alone.
+2. **Crossfade (Smooth Loop).** Most clips' last frame isn't the frame before
+   their first, so the picture jumps. With F ≈ 1 s, each pass plays the source
+   from F to end − F, then fades the source's last F seconds out over its first
+   F seconds (an `AVVideoComposition` opacity ramp), ending just before frame F,
+   where the next pass starts. F is chosen on a keyframe, and each pass starts on
+   plain single-track playback, so the player only starts one decoder at the
+   loop point. Nothing is re-encoded or written to disk.
+
+Measured on a 4K 60 fps clip: the change across the loop point became smaller
+than the clip's ordinary frame-to-frame changes, and frames arrived at the
+normal 16.7 ms interval across it. Where the first and last seconds differ a
+lot, the shine of bright details dips about 1% during the fade. Blending in
+linear light, or through the brighter of the two frames, measured worse.
+
+### Swiping between Spaces
+
+While macOS animates a swipe between Spaces, it slides in each Space's own
+desktop picture, not MotionWall's window. MotionWall therefore sets a still
+frame of the video as the real desktop picture with
+`NSWorkspace.setDesktopImageURL(_:for:options:)` on each Space it visits. A
+still frame also sits under the video layer inside the window, because macOS can
+drop a video layer's picture while the window is hidden.
+
+### Pausing behind full-screen apps
+
+`FullscreenDetector` reads `CGWindowListCopyWindowInfo(onScreenOnly |
+excludeDesktopElements)` and counts a display as covered when another process
+has a layer-0 window whose bounds equal the display's bounds to within 1 point.
+Displays are identified by `NSScreenNumber`. It re-checks on Space changes, app
+switches and quits (immediately and over the next half second, because the
+window list lags the animation), plus once a second. MotionWall also pauses
+while the displays sleep.
+
+## The Lock Screen
+
+`Sources/LockScreen.swift`
+
+macOS doesn't let apps draw on the Lock Screen, but its own aerial wallpapers
+play there. These files are undocumented and may change in any macOS release.
+
+1. **Convert** the first 60 seconds to HEVC 4K, video only
+   (`AVAssetExportPresetHEVC3840x2160`): the format of Apple's aerials.
+2. **Loop to an hour without re-encoding.** An `AVMutableMovie` holds one copy
+   of the samples and many edit-list segments pointing back at them, so a 15 s
+   clip becomes a 3,600 s movie of about the same size.
+3. **Install** it as
+   `~/Library/Application Support/com.apple.wallpaper/aerials/videos/<id>.mov`
+   with a thumbnail in `aerials/thumbnails/`.
+4. **Add it to the catalogue** `aerials/manifest/entries.json`: a "MotionWall"
+   category and subcategory, and an asset with the same keys Apple's own
+   entries use (`url-4K-SDR-240FPS`, `previewImage`, `localizedNameKey`, …).
+5. **Select it** in `com.apple.wallpaper/Store/Index.plist`: under
+   `AllSpacesAndDisplays` and `SystemDefault`, the `Desktop` and `Idle` slots
+   (`Idle` is the Lock Screen and screen saver) get a choice with provider
+   `com.apple.wallpaper.choice.aerials` and configuration `{assetID: <id>}`.
+6. **Restart** `WallpaperAerialsExtension` and `WallpaperAgent`, which macOS
+   relaunches with the new catalogue and selection.
+
+Before the first change, MotionWall copies `Index.plist` and `entries.json` to
+`~/Library/Application Support/MotionWall/LockScreen/original-backup/`.
+Restoring puts `Index.plist` back, removes only MotionWall's own catalogue
+entries (keeping any later Apple updates), and deletes its video and thumbnail.
