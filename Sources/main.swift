@@ -5,8 +5,6 @@ import AVFoundation
 import ServiceManagement
 import UniformTypeIdentifiers
 
-let projectURL = URL(string: "https://github.com/siddharth1712/MotionWall")!
-
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var windows: [DesktopVideoWindow] = []
     private var loop: LoopVideo?
@@ -43,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         WidgetFonts.registerAll()
         widgets = WidgetOverlay()
+        connectWindow()
 
         NotificationCenter.default.addObserver(self, selector: #selector(screensChanged),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
@@ -68,7 +67,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let video = Library.currentWallpaper {
             play(video)
         } else {
-            DispatchQueue.main.async { self.showWelcome() }
+            // First run: open the Wallpaper section, which welcomes you and offers samples.
+            DispatchQueue.main.async { self.showSection(.wallpaper) }
         }
     }
     private var screensAsleep = false
@@ -81,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func play(_ video: URL) {
         loopRender?.cancel()
         loopRender = nil
+        defer { syncModel() }
         if Library.isPicture(video) {
             loop = nil
             loopTarget = nil
@@ -106,8 +107,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func renderSmoothLoop(_ video: URL, target: CGSize) {
+        defer { syncModel() }
         loopRender = Task { @MainActor in
-            defer { if !Task.isCancelled { loopRender = nil } }
+            defer { if !Task.isCancelled { loopRender = nil; syncModel() } }
             do {
                 guard let file = try await SmoothLoop.render(video: video, target: target),
                       !Task.isCancelled, Library.smoothLoop, Library.currentWallpaper == video else { return }
@@ -175,8 +177,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        if let busyMessage { menu.addItem(disabled(busyMessage)) ; menu.addItem(.separator()) }
-
         let wallpaper = Library.currentWallpaper
         let isVideo = wallpaper.map { !Library.isPicture($0) } ?? false
         if let wallpaper {
@@ -185,47 +185,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             menu.addItem(disabled("No wallpaper chosen"))
         }
-        if loopRender != nil { menu.addItem(disabled("Preparing Smooth Loop…")) }
-        menu.addItem(item("Choose Wallpaper…", #selector(chooseWallpaper), key: "o"))
-        menu.addItem(samplesMenu())
+        if let busyMessage { menu.addItem(disabled(busyMessage)) }
+        else if loopRender != nil { menu.addItem(disabled("Preparing Smooth Loop…")) }
         if isVideo {
             menu.addItem(item(userPaused ? "Resume" : "Pause", #selector(togglePause), key: "p"))
         }
         menu.addItem(.separator())
-
-        // Playback settings only mean something for a video.
-        if isVideo || wallpaper == nil {
-            menu.addItem(item("Pause Behind Full-Screen Apps", #selector(toggleFullScreenPause), on: Library.pauseBehindFullScreen))
-            let only = item("Only on That Display", #selector(toggleOnlyThatDisplay), on: Library.pauseOnlyThatDisplay)
-            only.indentationLevel = 1
-            only.isEnabled = Library.pauseBehindFullScreen
-            menu.addItem(only)
-            menu.addItem(item("Smooth Loop", #selector(toggleSmoothLoop), on: Library.smoothLoop))
-        }
-        menu.addItem(item("Open at Login", #selector(toggleLogin), on: SMAppService.mainApp.status == .enabled))
-        menu.addItem(.separator())
-
-        menu.addItem(item("Widgets…", #selector(showWidgets), key: ","))
-        if !WidgetStore.shared.widgets.isEmpty {
-            menu.addItem(item(WidgetStore.shared.moving ? "Done Moving Widgets" : "Move Widgets",
-                              #selector(toggleMovingWidgets)))
+        menu.addItem(item("Wallpaper…", #selector(showWallpaper), key: "o"))
+        menu.addItem(item("Widgets…", #selector(showWidgets)))
+        menu.addItem(item("Settings…", #selector(showSettings), key: ","))
+        if MainActor.assumeIsolated({ WidgetStore.shared.moving }) {
+            menu.addItem(item("Done Moving Widgets", #selector(stopMovingWidgets)))
         }
         menu.addItem(.separator())
-
-        let lock = NSMenuItem(title: "Lock Screen", action: nil, keyEquivalent: "")
-        let sub = NSMenu()
-        let use = item("Use This Video on the Lock Screen…", #selector(useOnLockScreen))
-        use.isEnabled = isVideo && busyMessage == nil
-        sub.addItem(use)
-        let restore = item("Restore Original Lock Screen…", #selector(restoreLockScreen))
-        restore.isEnabled = LockScreenInstaller.real().hasBackup && busyMessage == nil
-        sub.addItem(restore)
-        lock.submenu = sub
-        menu.addItem(lock)
-        menu.addItem(.separator())
-
-        menu.addItem(item("Help", #selector(openHelp)))
-        menu.addItem(item("About MotionWall", #selector(about)))
         menu.addItem(item("Quit MotionWall", #selector(NSApplication.terminate(_:)), key: "q", target: NSApp))
     }
 
@@ -242,9 +214,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return i
     }
 
+    // MARK: the window
+
+    private func showSection(_ section: AppSection) {
+        MainActor.assumeIsolated { AppWindowController.shared.show(section) }
+    }
+    @objc private func showWallpaper() { showSection(.wallpaper) }
+    @objc private func showWidgets() { showSection(.widgets) }
+    @objc private func showSettings() { showSection(.settings) }
+    @objc private func stopMovingWidgets() { MainActor.assumeIsolated { WidgetStore.shared.moving = false } }
+
+    /// Gives the window the app's actions. Everything here runs on the main thread.
+    private func connectWindow() {
+        MainActor.assumeIsolated {
+            AppModel.shared.actions = AppModel.Actions(
+                chooseOwn: { [weak self] in self?.chooseWallpaper() },
+                playSample: { [weak self] in self?.downloadAndPlay($0) },
+                togglePause: { [weak self] in self?.togglePause() },
+                playbackSettingsChanged: { [weak self] in self?.updatePause() },
+                smoothLoopChanged: { [weak self] in
+                    if let video = Library.currentWallpaper { self?.play(video) }
+                },
+                useOnLockScreen: { [weak self] in self?.useOnLockScreen() },
+                restoreLockScreen: { [weak self] in self?.restoreLockScreen() },
+                setOpenAtLogin: { [weak self] on in
+                    if on != (SMAppService.mainApp.status == .enabled) { self?.toggleLogin() }
+                })
+        }
+        syncModel()
+    }
+
+    /// Copies what the window shows from the app's state.
+    private func syncModel() {
+        MainActor.assumeIsolated {
+            let m = AppModel.shared
+            m.wallpaper = Library.currentWallpaper
+            m.paused = userPaused
+            m.busy = busyMessage
+            m.preparingLoop = loopRender != nil
+        }
+    }
+
     // MARK: actions
 
-    @objc private func chooseWallpaper() {
+    private func chooseWallpaper() {
         let panel = NSOpenPanel()
         panel.title = "Choose a video or picture for your wallpaper"
         panel.prompt = "Use as Wallpaper"
@@ -277,30 +290,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    // MARK: sample videos
-
-    private func samplesMenu() -> NSMenuItem {
-        let parent = NSMenuItem(title: "Sample Videos", action: nil, keyEquivalent: "")
-        let sub = NSMenu()
-        let playing = Library.currentWallpaper?.lastPathComponent
-        for (i, sample) in Samples.list.enumerated() {
-            let mb = Int((Double(sample.bytes) / 1_000_000).rounded())
-            let entry = item("\(sample.name): \(sample.description) (\(mb) MB)", #selector(playSample(_:)),
-                             on: playing == sample.fileName)
-            entry.tag = i
-            if busyMessage != nil { entry.action = nil }       // one download or copy at a time
-            sub.addItem(entry)
-        }
-        parent.submenu = sub
-        Task { @MainActor in await Samples.refreshOnce() }      // picks up new samples for next time
-        return parent
-    }
-
-    @objc private func playSample(_ sender: NSMenuItem) {
-        guard Samples.list.indices.contains(sender.tag) else { return }
-        downloadAndPlay(Samples.list[sender.tag])
-    }
-
     private func downloadAndPlay(_ sample: SampleVideo) {
         Task { @MainActor in
             setBusy("Downloading \(sample.name)…")
@@ -325,28 +314,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc private func showWidgets() { MainActor.assumeIsolated { WidgetsWindowController.shared.show() } }
-    /// Moving starts from the Widgets window, which takes you to the desktop first if a
-    /// full-screen app is in front.
-    @objc private func toggleMovingWidgets() {
-        MainActor.assumeIsolated {
-            let store = WidgetStore.shared
-            if store.moving { store.moving = false; return }
-            WidgetsWindowController.shared.show()
-            // Start once the switch to the desktop has finished (show() takes about 0.5 s).
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { store.moving = true }
-        }
-    }
+    @objc private func togglePause() { userPaused.toggle(); updatePause(); syncModel() }
 
-    @objc private func togglePause() { userPaused.toggle(); updatePause() }
-    @objc private func toggleFullScreenPause() { Library.pauseBehindFullScreen.toggle(); updatePause() }
-    @objc private func toggleOnlyThatDisplay() { Library.pauseOnlyThatDisplay.toggle(); updatePause() }
-    @objc private func toggleSmoothLoop() {
-        Library.smoothLoop.toggle()
-        if let video = Library.currentWallpaper { play(video) }
-    }
-
-    @objc private func toggleLogin() {
+    private func toggleLogin() {
         let service = SMAppService.mainApp
         do {
             if service.status == .enabled { try service.unregister() } else { try service.register() }
@@ -360,7 +330,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc private func useOnLockScreen() {
+    private func useOnLockScreen() {
         guard let video = Library.currentWallpaper else { return }
         let name = video.deletingPathExtension().lastPathComponent
         guard confirm("Use “\(name)” on the Lock Screen?",
@@ -370,7 +340,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
                       This takes a minute or two. It changes macOS wallpaper settings that Apple doesn't \
                       document, so a macOS update could undo it. MotionWall saves your current settings first, \
-                      so you can choose Lock Screen › Restore Original Lock Screen at any time.
+                      so you can restore it at any time in Settings › Lock Screen.
                       """, button: "Use on Lock Screen") else { return }
         Task { @MainActor in
             defer { setBusy(nil) }
@@ -386,7 +356,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc private func restoreLockScreen() {
+    private func restoreLockScreen() {
         guard confirm("Restore your original Lock Screen?",
                       "This puts back the wallpaper settings MotionWall saved before it first changed the Lock Screen, and removes MotionWall's video from macOS's wallpaper list.",
                       button: "Restore") else { return }
@@ -399,38 +369,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc private func openHelp() { NSWorkspace.shared.open(projectURL.appendingPathComponent("#readme")) }
-
-    @objc private func about() {
-        NSApp.activate()
-        NSApp.orderFrontStandardAboutPanel(options: [
-            .credits: NSAttributedString(string: "A video wallpaper for macOS.\n\(projectURL.absoluteString)"),
-        ])
-    }
-
-    // MARK: first run
-
-    private func showWelcome() {
-        guard !Library.hasShownWelcome || Library.currentWallpaper == nil else { return }
-        Library.hasShownWelcome = true
-        switch choose("Welcome to MotionWall",
-                   """
-                   MotionWall plays a video behind your desktop icons, on every display and every Space.
-
-                   Choose a video or picture of your own, or try one of MotionWall's sample videos. You can \
-                   change it, pause it, or quit any time from the MotionWall icon in the menu bar.
-                   """, buttons: ["Choose Wallpaper…", "Try a Sample", "Later"]) {
-        case 0: chooseWallpaper()
-        case 1: if let first = Samples.list.first { downloadAndPlay(first) }
-        default: break
-        }
-    }
-
     private func offerLoginItemOnce() {
         guard SMAppService.mainApp.status != .enabled, !UserDefaults.standard.bool(forKey: "askedLogin") else { return }
         UserDefaults.standard.set(true, forKey: "askedLogin")
         if confirm("Open MotionWall at login?",
-                   "Your video wallpaper starts by itself whenever you log in. You can change this later from the menu bar.",
+                   "Your video wallpaper starts by itself whenever you log in. You can change this later in Settings.",
                    button: "Open at Login") {
             toggleLogin()
         }
@@ -441,6 +384,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func setBusy(_ message: String?) {
         busyMessage = message
         statusItem.button?.appearsDisabled = message != nil
+        syncModel()
     }
 
     private func alert(_ title: String, _ text: String) {
@@ -449,16 +393,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         a.messageText = title
         a.informativeText = text
         a.runModal()
-    }
-
-    /// Shows an alert with these buttons and returns the index of the one clicked.
-    private func choose(_ title: String, _ text: String, buttons: [String]) -> Int {
-        NSApp.activate()
-        let a = NSAlert()
-        a.messageText = title
-        a.informativeText = text
-        buttons.forEach { a.addButton(withTitle: $0) }
-        return a.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
     }
 
     private func confirm(_ title: String, _ text: String, button: String) -> Bool {

@@ -11,6 +11,8 @@ struct SampleVideo: Codable, Equatable {
     let url: URL
     let bytes: Int
     let sha256: String
+    /// A small still picture for the Wallpaper window. Optional in samples.json.
+    var preview: URL? = nil
 
     /// The file name MotionWall saves it as, which is also what the menu shows as playing.
     var fileName: String { "\(name).mp4" }
@@ -19,23 +21,29 @@ struct SampleVideo: Codable, Equatable {
 enum Samples {
     static let listURL = URL(string: "https://raw.githubusercontent.com/siddharth1712/motionwall-media/main/samples.json")!
     private static let release = "https://github.com/siddharth1712/motionwall-media/releases/download/samples-v1/"
+    private static let previews = "https://cdn.jsdelivr.net/gh/siddharth1712/motionwall-media@v3/previews/"
 
     static let builtIn: [SampleVideo] = [
         SampleVideo(name: "Flow", description: "Slow blue brushstrokes in the dark",
                     url: URL(string: release + "Flow.mp4")!, bytes: 45_323_676,
-                    sha256: "dad7ce538700a63b4641b0420990e2c3278688f16b60d0c6193e05aa777f2554"),
+                    sha256: "dad7ce538700a63b4641b0420990e2c3278688f16b60d0c6193e05aa777f2554",
+                    preview: URL(string: previews + "Flow.jpg")),
         SampleVideo(name: "Neon City", description: "A glowing city of neon towers at night",
                     url: URL(string: release + "Neon-City.mp4")!, bytes: 60_577_279,
-                    sha256: "4450266fd563ef2b2e17b035f7ef898791dcd72bbce72ef97e63cb1eda92d020"),
+                    sha256: "4450266fd563ef2b2e17b035f7ef898791dcd72bbce72ef97e63cb1eda92d020",
+                    preview: URL(string: previews + "Neon-City.jpg")),
         SampleVideo(name: "Night Room", description: "A quiet room of old computers at night",
                     url: URL(string: release + "Night-Room.mp4")!, bytes: 1_984_315,
-                    sha256: "13b02580cb9acca2f28f1e0811b1cf1803a741d932ddcbaf78f5de58fa799abe"),
+                    sha256: "13b02580cb9acca2f28f1e0811b1cf1803a741d932ddcbaf78f5de58fa799abe",
+                    preview: URL(string: previews + "Night-Room.jpg")),
         SampleVideo(name: "Rain", description: "Rain on a corner shop in a forest",
                     url: URL(string: release + "Rain.mp4")!, bytes: 13_473_740,
-                    sha256: "f949737a78a3f6a93e70ff79b0884e8a3dac940eed7dcab16400931a9bf6e001"),
+                    sha256: "f949737a78a3f6a93e70ff79b0884e8a3dac940eed7dcab16400931a9bf6e001",
+                    preview: URL(string: previews + "Rain.jpg")),
         SampleVideo(name: "Water", description: "Calm water",
                     url: URL(string: release + "Water.mp4")!, bytes: 56_876_999,
-                    sha256: "d9f50338cec108b6690ae452c37f03161d52fb39e8420ebb9b7265e5fa7349b5"),
+                    sha256: "d9f50338cec108b6690ae452c37f03161d52fb39e8420ebb9b7265e5fa7349b5",
+                    preview: URL(string: previews + "Water.jpg")),
     ]
 
     /// Read and replaced on the main thread only.

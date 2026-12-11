@@ -3,6 +3,9 @@
 import Foundation
 import UniformTypeIdentifiers
 
+/// MotionWall's home page, for Help and the source code.
+let projectURL = URL(string: "https://github.com/siddharth1712/MotionWall")!
+
 enum Library {
     /// ~/Library/Application Support/MotionWall
     static let folder = FileManager.default.homeDirectoryForCurrentUser
@@ -36,10 +39,6 @@ enum Library {
     static var smoothLoop: Bool {
         get { defaults.object(forKey: "smoothLoop") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "smoothLoop") }
-    }
-    static var hasShownWelcome: Bool {
-        get { defaults.bool(forKey: "hasShownWelcome") }
-        set { defaults.set(newValue, forKey: "hasShownWelcome") }
     }
 
     /// Copies `source` into MotionWall's folder, makes it the current video, and removes the

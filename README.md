@@ -13,7 +13,7 @@ Any video, behind your desktop icons, on every display and every Space. Free and
 
 - **Plays your video as the wallpaper**, behind your desktop icons. Clicks still go to the desktop.
 - **Loops smoothly.** MotionWall blends the end of the video into its start, so it doesn't jump when it starts over.
-- **Stays out of the way.** It pauses behind full-screen apps and while the screen is off, and lives in the menu bar with no Dock icon.
+- **Stays out of the way.** It pauses behind full-screen apps and while the screen is off, and lives in the menu bar, with a Dock icon only while its window is open.
 - **Works everywhere on your Mac:** every display, every Space, and while you swipe between Spaces.
 - **Can use your video on the Lock Screen** and screen saver too (optional).
 - **Pictures too:** use a PNG, JPEG, HEIC or other picture as your wallpaper when you want something still.
@@ -44,25 +44,29 @@ repository, and you can [build it yourself](#build-it-yourself).
 
 ## Use it
 
-When MotionWall opens, choose a video (such as an `.mp4` or `.mov`) or a picture (such as a
-`.png`, `.jpg` or `.heic`), or click **Try a Sample**. MotionWall keeps its own copy, so you
-can move or delete the original.
+The first time MotionWall opens, it shows its window. Click a sample video to try it, or
+click **Choose Your Own…** and pick a video (such as an `.mp4` or `.mov`) or a picture (such as
+a `.png`, `.jpg` or `.heic`). MotionWall keeps its own copy, so you can move or delete the original.
 
-After that, everything is in the **MotionWall icon in the menu bar** (a small
-wavy M):
+After that, click the **MotionWall icon in the menu bar** (a small wavy M):
 
 | Menu item | What it does |
 | --- | --- |
-| **Choose Wallpaper…** | Switch to a different video or picture. |
-| **Sample Videos** | Download and play one of MotionWall's sample wallpapers. |
 | **Pause / Resume** | Stop or restart the video. |
-| **Pause Behind Full-Screen Apps** | Saves battery while you work in a full-screen app. **Only on That Display** keeps other screens playing. |
-| **Smooth Loop** | Blends the end of the video into its start. Turn it off for videos that already loop perfectly. |
-| **Open at Login** | Start MotionWall whenever you log in. |
-| **Widgets…** | Add a clock, the day and date, or text to your desktop, and style it. |
-| **Move Widgets** | Drag your widgets where you want them, then click **Done**. |
-| **Lock Screen › Use This Video on the Lock Screen…** | Also show your video on the Lock Screen and screen saver (see below). |
+| **Wallpaper…** | Pick a sample video or choose your own video or picture. |
+| **Widgets…** | Add a clock, the day and date, or text to your desktop, style it, and move it. |
+| **Settings…** | Pausing behind full-screen apps, Smooth Loop, Open at Login and the Lock Screen. |
 | **Quit MotionWall** | Stops the video. Your desktop keeps a still frame of it. |
+
+All three open the same MotionWall window, with **Wallpaper**, **Widgets** and **Settings** in
+its sidebar. While it's open, MotionWall also shows in the Dock.
+
+In **Settings**:
+
+- **Pause behind full-screen apps** saves battery while you work in a full-screen app. **Only on the display with the full-screen app** keeps other screens playing.
+- **Smooth Loop** blends the end of the video into its start. Turn it off for videos that already loop perfectly.
+- **Open at login** starts MotionWall whenever you log in.
+- **Lock Screen** also shows your video on the Lock Screen and screen saver (see below).
 
 **Good videos for a wallpaper:** 4K or 1080p, 10–60 seconds, without hard cuts.
 Slow, ambient footage looks best. Use videos you have the right to use.
@@ -87,22 +91,22 @@ them. They appear on your main display (the one with the menu bar).
 
 ## Lock Screen (optional)
 
-macOS doesn't let apps draw on the Lock Screen. Instead, **Lock Screen › Use
-This Video on the Lock Screen…** adds your video to macOS's own list of moving
+macOS doesn't let apps draw on the Lock Screen. Instead, **Settings › Lock Screen ›
+Use on Lock Screen…** adds your video to macOS's own list of moving
 wallpapers and selects it, so macOS plays it on the Lock Screen and screen saver
 itself, even when MotionWall isn't running. It takes a minute or two.
 
 Good to know:
 
 - It changes macOS wallpaper settings that Apple doesn't document. A macOS update can undo it; if that happens, just choose it again.
-- MotionWall saves your settings the first time. **Lock Screen › Restore Original Lock Screen…** puts them back.
+- MotionWall saves your settings the first time. **Settings › Lock Screen › Restore…** puts them back.
 - The video appears in **System Settings › Wallpaper** under **MotionWall**.
 - To check it, lock your Mac with **Control-Command-Q**.
 
 ## Uninstall
 
-1. If you used the Lock Screen option, choose **Lock Screen › Restore Original Lock Screen…** first.
-2. Turn off **Open at Login**, then choose **Quit MotionWall**.
+1. If you used the Lock Screen option, click **Settings › Lock Screen › Restore…** first.
+2. Turn off **Settings › Open at login**, then choose **Quit MotionWall**.
 3. Drag **MotionWall** from Applications to the Bin.
 4. To remove its copy of your video, its prepared loop, your widgets and added fonts, delete the folder
    `~/Library/Application Support/MotionWall` (in Finder: **Go › Go to Folder…**, paste the path).
@@ -111,7 +115,7 @@ Your desktop keeps the last still frame; pick another picture in **System Settin
 
 ## Questions
 
-**Where do I find videos?** Choose **Sample Videos** in the menu to try one of MotionWall's
+**Where do I find videos?** Choose **Wallpaper…** in the menu and click one of MotionWall's
 samples (Flow, Neon City, Night Room, Rain and Water). It downloads (2–60 MB) and starts playing.
 Any `.mp4` or `.mov` video, or any picture, works too.
 
@@ -119,7 +123,7 @@ Any `.mp4` or `.mov` video, or any picture, works too.
 MotionWall uses roughly 3–8% of one CPU core and about 20–30 MB of memory while playing,
 depending on the video. It pauses behind full-screen apps and while the screen is off.
 With Smooth Loop on, it spends a few seconds preparing the loop the first time you play a
-video (the menu shows **Preparing Smooth Loop…**), then keeps that version in its folder.
+video (the menu and window show **Preparing Smooth Loop…**), then keeps that version in its folder.
 
 **The swipe between Spaces shows a still picture for a moment.** That's on purpose: while
 macOS animates the swipe it shows each Space's desktop picture, so MotionWall sets that

@@ -78,18 +78,34 @@ video, then set as the macOS desktop picture on every screen and every Space wit
 `NSWorkspace.setDesktopImageURL`. No player or window runs, so a picture costs nothing while
 it's shown. Animated GIFs show as a still picture.
 
+## The window
+
+`Sources/AppWindow.swift`
+
+- **One window** holds Wallpaper, Widgets and Settings, so the menu bar menu only has Pause and
+  ways into it. `AppModel` is what the window shows; the app delegate owns playback, keeps the
+  model up to date, and gives it the actions it can call.
+- **Full-screen apps.** MotionWall is a menu bar app, and macOS opens a menu bar app's windows
+  on top of whatever Space is in front, even another app's full-screen Space. While the window
+  is open MotionWall becomes an ordinary app (with a Dock icon); the window is shown 0.3 s after
+  that change takes effect and the app then activates with `ignoringOtherApps`, which makes
+  macOS switch to the desktop Space holding the window. Closing it makes MotionWall a menu bar
+  app again.
+
 ## Sample videos
 
 `Sources/Samples.swift`
 
 - **The list** is `samples.json` in the
   [motionwall-media](https://github.com/siddharth1712/motionwall-media) repo, read once per
-  launch when the menu opens, so samples can change without an app update. A built-in copy is
+  launch when the Wallpaper window opens, so samples can change without an app update. A built-in copy is
   used until it loads, or if it can't.
 - **The videos** are files on that repo's `samples-v1` release. Each entry gives the exact size
   and SHA-256; a download that doesn't match is deleted and reported, never played.
+- **Previews.** Each entry may give a small preview picture (640×400 JPEG in the repo's
+  `previews/` folder, served by jsDelivr), shown on the sample's card.
 - **Playing one** downloads it to a new temporary folder, then hands it to the same code as
-  Choose Video, which copies it into `MotionWall/Videos`.
+  Choose Your Own, which copies it into `MotionWall/Videos`.
 
 ## Widgets
 
@@ -102,7 +118,7 @@ it's shown. Animated GIFs show as a still picture.
 - **Drawing.** One borderless, transparent, click-through window on the main display, one level
   above the video windows and below the desktop icons, with the same collection behaviour as the
   video. SwiftUI draws each widget with a `TimelineView` that ticks once a second.
-- **Moving.** "Move Widgets" raises the window above the desktop icons, lets it take mouse events
+- **Moving.** "Move on Desktop" raises the window above the desktop icons, lets it take mouse events
   and key focus, dims the desktop, and makes each widget draggable. Done (or Esc) puts it back.
 - **Fonts.** Added font files are copied to `MotionWall/Fonts` and registered for this process
   with `CTFontManagerRegisterFontsForURL(.process)`, so they work without being installed.
