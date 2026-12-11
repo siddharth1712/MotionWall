@@ -5,7 +5,7 @@
 <p align="center"><b>Video wallpapers for your Mac.</b><br>
 Any video, behind your desktop icons, on every display and every Space. Free and open source.</p>
 
-<p align="center"><a href="https://github.com/siddharth1712/MotionWall/releases/latest/download/MotionWall.dmg"><b>Download MotionWall for Mac</b></a> · <a href="https://wemadethis.in/siddharth/motionwall">Website</a></p>
+<p align="center"><a href="https://github.com/siddharth1712/MotionWall/releases/latest/download/MotionWall.dmg"><b>Download MotionWall for Mac</b></a> · <a href="https://siddharthk.co.in/motionwall">Website</a></p>
 
 ---
 
