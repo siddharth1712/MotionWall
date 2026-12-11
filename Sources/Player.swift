@@ -169,20 +169,23 @@ enum FullscreenDetector {
 /// MotionWall's window, so without this you'd briefly see whatever is underneath (often black).
 enum DesktopStill {
     static func apply(videoURL: URL) {
+        Task { @MainActor in if let still = await still(for: videoURL) { setOnScreens(still) } }
+    }
+
+    /// The still of `videoURL`'s first frame, made once and kept in `Stills`. Takes about 0.2 s
+    /// for a new 4K video; nil if the frame can't be read or written.
+    static func still(for videoURL: URL) async -> URL? {
         let dir = Library.folder.appendingPathComponent("Stills")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let size = (try? FileManager.default.attributesOfItem(atPath: videoURL.path)[.size] as? Int) ?? 0
         let still = dir.appendingPathComponent("\(videoURL.deletingPathExtension().lastPathComponent)-\(size).png")
-        if FileManager.default.fileExists(atPath: still.path) { setOnScreens(still); return }
+        if FileManager.default.fileExists(atPath: still.path) { return still }
         let gen = AVAssetImageGenerator(asset: AVURLAsset(url: videoURL))
         gen.appliesPreferredTrackTransform = true
-        gen.generateCGImageAsynchronously(for: .zero) { image, _, _ in
-            guard let image,
-                  let dest = CGImageDestinationCreateWithURL(still as CFURL, "public.png" as CFString, 1, nil) else { return }
-            CGImageDestinationAddImage(dest, image, nil)
-            guard CGImageDestinationFinalize(dest) else { return }
-            DispatchQueue.main.async { setOnScreens(still) }
-        }
+        guard let image = try? await gen.image(at: .zero).image,
+              let dest = CGImageDestinationCreateWithURL(still as CFURL, "public.png" as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, image, nil)
+        return CGImageDestinationFinalize(dest) ? still : nil
     }
 
     /// Makes `picture` the desktop picture on every screen, filling it like the video does.

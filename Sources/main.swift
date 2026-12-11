@@ -95,11 +95,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Task { @MainActor in
             let target = SmoothLoop.targetSize()
             let ready = Library.smoothLoop ? SmoothLoop.existing(for: video, target: target) : nil
+            // The menu bar shows the macOS desktop picture behind it, not the video, and macOS takes
+            // a moment to change that picture. Change it first, so the menu bar keeps up.
+            if let still = await DesktopStill.still(for: video) { DesktopStill.setOnScreens(still) }
             do {
                 loop = try await makeLoop(url: ready ?? video)
                 loopTarget = ready == nil ? nil : target
                 rebuildWindows()
-                DesktopStill.apply(videoURL: video)
             } catch {
                 alert("MotionWall can't play this video", "\(video.lastPathComponent): \(error.localizedDescription)")
                 return
