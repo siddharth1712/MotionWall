@@ -36,14 +36,15 @@ enum Samples {
                     url: URL(string: release + "Night-Room.mp4")!, bytes: 1_984_315,
                     sha256: "13b02580cb9acca2f28f1e0811b1cf1803a741d932ddcbaf78f5de58fa799abe",
                     preview: URL(string: previews + "Night-Room.jpg")),
+        // The release's file names for these two are the wrong way round: Water.mp4 is the rain.
         SampleVideo(name: "Rain", description: "Rain on a corner shop in a forest",
-                    url: URL(string: release + "Rain.mp4")!, bytes: 13_473_740,
-                    sha256: "f949737a78a3f6a93e70ff79b0884e8a3dac940eed7dcab16400931a9bf6e001",
-                    preview: URL(string: previews + "Rain.jpg")),
-        SampleVideo(name: "Water", description: "Calm water",
                     url: URL(string: release + "Water.mp4")!, bytes: 56_876_999,
                     sha256: "d9f50338cec108b6690ae452c37f03161d52fb39e8420ebb9b7265e5fa7349b5",
                     preview: URL(string: previews + "Water.jpg")),
+        SampleVideo(name: "Water", description: "Calm water",
+                    url: URL(string: release + "Rain.mp4")!, bytes: 13_473_740,
+                    sha256: "f949737a78a3f6a93e70ff79b0884e8a3dac940eed7dcab16400931a9bf6e001",
+                    preview: URL(string: previews + "Rain.jpg")),
     ]
 
     /// Read and replaced on the main thread only.

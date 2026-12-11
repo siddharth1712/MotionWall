@@ -17,6 +17,11 @@ final class DesktopVideoWindow {
     private let posterLayer = CALayer()
     private let maxPosterSize: CGSize
     private(set) var isPaused = false
+    /// True once the video is drawing and the window has faded in.
+    private(set) var isShown = false
+    /// Called once, when `isShown` becomes true.
+    var onShown: (() -> Void)?
+    private var readyObservation: NSKeyValueObservation?
 
     /// Just above the desktop picture, below the desktop icons.
     static let level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) + 1)
@@ -60,14 +65,33 @@ final class DesktopVideoWindow {
         view.autoresizingMask = [.width, .height]
         window.contentView = view
 
-        // Show without taking focus, then fade in.
+        // Show without taking focus, in front of any window it replaces, and fade in once the
+        // first frame is drawing, so the change never shows black or the desktop picture. A
+        // window on a hidden Space may not draw yet, so it fades in after 2 s regardless.
         window.alphaValue = 0
         window.orderFrontRegardless()
         updatePoster(at: .zero)
         player.play()
+        readyObservation = layer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] layer, _ in
+            guard layer.isReadyForDisplay else { return }
+            DispatchQueue.main.async { self?.fadeIn() }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.fadeIn() }
+    }
+
+    private var fadingIn = false
+    private func fadeIn() {
+        guard !fadingIn else { return }
+        fadingIn = true
+        readyObservation = nil
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.6
             window.animator().alphaValue = 1
+        } completionHandler: { [weak self] in
+            guard let self, !self.isShown else { return }
+            self.isShown = true
+            self.onShown?()
+            self.onShown = nil
         }
     }
 
@@ -100,6 +124,8 @@ final class DesktopVideoWindow {
     }
 
     func close() {
+        readyObservation = nil
+        onShown = nil
         player.pause()
         window.close()
     }

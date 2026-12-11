@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var windows: [DesktopVideoWindow] = []
+    /// Replaced windows, kept until the new ones are drawing.
+    private var retiring: [DesktopVideoWindow] = []
     private var loop: LoopVideo?
     private var statusItem: NSStatusItem!
     private var checkTimer: Timer?
@@ -85,8 +87,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if Library.isPicture(video) {
             loop = nil
             loopTarget = nil
+            DesktopStill.setOnScreens(video)  // first, so closing the video reveals the new picture
             rebuildWindows()                  // closes any video windows
-            DesktopStill.setOnScreens(video)
             updateIcon()
             return
         }
@@ -136,12 +138,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// Replaces the video windows. The old ones keep playing underneath until every new one is
+    /// drawing; closing them first showed the desktop picture, a still of the previous video.
     private func rebuildWindows() {
-        windows.forEach { $0.close() }
+        retiring += windows
         windows = []
-        guard let loop else { return }
-        windows = NSScreen.screens.map { DesktopVideoWindow(screen: $0, loop: loop) }
+        guard let loop else { closeRetiring(); return }
+        let fresh = NSScreen.screens.map { DesktopVideoWindow(screen: $0, loop: loop) }
+        windows = fresh
+        for w in fresh {
+            w.onShown = { [weak self] in
+                // A newer set of windows, if any, closes the old ones when it is shown instead.
+                guard let self, self.windows.elementsEqual(fresh, by: ===), fresh.allSatisfy(\.isShown) else { return }
+                self.closeRetiring()
+            }
+        }
         updatePause()
+    }
+
+    private func closeRetiring() {
+        retiring.forEach { $0.close() }
+        retiring = []
     }
 
     @objc private func applyDesktopStill() {
