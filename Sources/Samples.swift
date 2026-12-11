@@ -61,12 +61,31 @@ enum Samples {
             request.cachePolicy = .reloadIgnoringLocalCacheData
             let (data, response) = try await URLSession.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { return }
-            let samples = try JSONDecoder().decode(Manifest.self, from: data).samples
-                .filter { $0.url.scheme == "https" && $0.bytes > 0 && $0.sha256.count == 64 && !$0.name.contains("/") }
+            let samples = try JSONDecoder().decode(Manifest.self, from: data).samples.compactMap(checked)
             if !samples.isEmpty { list = samples }
         } catch {
             NSLog("MotionWall: couldn't load the sample list: \(error)")
         }
+    }
+
+    /// The list arrives from the internet, so each entry must point at MotionWall's own repo: its
+    /// video on that repo's GitHub releases, its preview on jsDelivr's copy of that repo. Anything
+    /// else is dropped (a preview elsewhere is just left out). The name becomes a file name.
+    static func checked(_ s: SampleVideo) -> SampleVideo? {
+        func from(_ url: URL, host: String, path: String) -> Bool {
+            url.scheme == "https" && url.host == host && url.user == nil && url.port == nil && url.path.hasPrefix(path)
+        }
+        let nameOK = !s.name.isEmpty && s.name.count <= 60 && !s.name.hasPrefix(".")
+            && s.name.unicodeScalars.allSatisfy { !CharacterSet.controlCharacters.contains($0) && !"/:\\".unicodeScalars.contains($0) }
+        guard nameOK, s.bytes > 0, s.bytes < 2_000_000_000,
+              s.sha256.count == 64, s.sha256.allSatisfy(\.isHexDigit),
+              from(s.url, host: "github.com", path: "/siddharth1712/motionwall-media/releases/download/")
+        else { return nil }
+        var sample = s
+        if let preview = s.preview, !from(preview, host: "cdn.jsdelivr.net", path: "/gh/siddharth1712/motionwall-media@") {
+            sample.preview = nil
+        }
+        return sample
     }
 
     /// The downloaded copy of a sample, if it's there and the right size. Checked in full with

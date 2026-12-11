@@ -119,6 +119,10 @@ player or window runs, so a picture costs nothing while it's shown.
   choosing it again plays it at once, from that folder, with no copy. Its Smooth Loop file and
   desktop still are kept too. **Delete Download** (right-click its card) removes all three.
   A copy made by a version before 1.5 (in `MotionWall/Videos`) is moved there at launch.
+- **Only from MotionWall's repo.** The list comes from the internet, so an entry is used only
+  if its video is on that repo's GitHub releases (HTTPS, `github.com/siddharth1712/motionwall-media/
+  releases/download/…`) and its name is safe as a file name; a preview anywhere other than
+  jsDelivr's copy of the repo is dropped.
 - **Clean-up.** Loops and stills are named after the video's name and size; whenever the
   wallpaper changes, those of videos MotionWall no longer keeps (the current wallpaper and the
   downloaded samples) are removed.
@@ -168,3 +172,13 @@ Before the first change, MotionWall copies `Index.plist` and `entries.json` to
 `~/Library/Application Support/MotionWall/LockScreen/original-backup/`.
 Restoring puts `Index.plist` back, removes only MotionWall's own catalogue
 entries (keeping any later Apple updates), and deletes its video and thumbnail.
+
+## Security
+
+- **Signing.** Ad-hoc signed with the hardened runtime (`codesign --options runtime`), so macOS
+  won't load unsigned code into it and ignores `DYLD_*` variables. It isn't notarized, which
+  needs a paid Apple Developer ID; that's why the first launch asks you to approve it.
+- **No sandbox, no admin rights.** The Lock Screen feature edits macOS's wallpaper store in your
+  Library, which the App Sandbox doesn't allow. Nothing runs as administrator.
+- **Network.** HTTPS only, to GitHub and jsDelivr, for the sample list, previews and videos.
+  Each download is checked against its size and SHA-256 before it's used.

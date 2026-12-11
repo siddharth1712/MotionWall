@@ -37,7 +37,9 @@ iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 
 # Ad-hoc signature: required to run on Apple silicon. Not notarized (that needs a paid Apple
 # Developer ID), so people approve it once in System Settings; see the README.
-codesign --force --sign - --timestamp=none "$APP"
+# Hardened runtime: macOS refuses to load code into MotionWall that isn't signed with it and
+# ignores DYLD_* environment variables. MotionWall needs none of its exceptions.
+codesign --force --sign - --options runtime --timestamp=none "$APP"
 codesign --verify --strict "$APP"
 
 echo "Packaging…"
