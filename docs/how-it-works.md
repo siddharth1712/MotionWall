@@ -21,7 +21,7 @@ macOS's own wallpaper files for the optional Lock Screen feature.
 
 ### Seamless loops
 
-`makeLoop(url:crossfade:)`
+`makeLoop(url:)` and `SmoothLoop` in `Sources/Player.swift`
 
 1. **Video track only.** If a file's sound track is even slightly shorter than
    its picture (14.98 s against 15 s is common), `AVPlayerLooper` freezes the
@@ -32,8 +32,19 @@ macOS's own wallpaper files for the optional Lock Screen feature.
    from F to end − F, then fades the source's last F seconds out over its first
    F seconds (an `AVVideoComposition` opacity ramp), ending just before frame F,
    where the next pass starts. F is chosen on a keyframe, and each pass starts on
-   plain single-track playback, so the player only starts one decoder at the
-   loop point. Nothing is re-encoded or written to disk.
+   plain single-track playback, so the file's last frame leads straight into its
+   first.
+3. **Rendered once, then played as a plain file.** MotionWall renders that blend
+   to `MotionWall/Loops` (HEVC, or H.264 where the Mac can't encode HEVC),
+   sized to fill the largest display and never larger than the source. Until it's
+   ready (about 10 s for a 15 s 4K clip on an M3), the plain video plays. The
+   file name records the video, its size in bytes and the render size, so a new
+   video or a bigger display gets a new render, and older renders are removed.
+
+   Blending live during playback made AVFoundation render every full-size frame
+   into MotionWall's own memory. Measured on a 15 s 4K 60 fps clip on an M3:
+   1.1 GB on average with peaks of 1.8 GB, against 15 MB playing the rendered file
+   (the whole app went from 2.5 GB to 20 MB, and from 17–20% to about 6% CPU).
 
 Measured on a 4K 60 fps clip: the change across the loop point became smaller
 than the clip's ordinary frame-to-frame changes, and frames arrived at the

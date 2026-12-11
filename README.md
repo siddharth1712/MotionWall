@@ -100,7 +100,7 @@ Good to know:
 1. If you used the Lock Screen option, choose **Lock Screen › Restore Original Lock Screen…** first.
 2. Turn off **Open at Login**, then choose **Quit MotionWall**.
 3. Drag **MotionWall** from Applications to the Bin.
-4. To remove its copy of your video, your widgets and added fonts, delete the folder
+4. To remove its copy of your video, its prepared loop, your widgets and added fonts, delete the folder
    `~/Library/Application Support/MotionWall` (in Finder: **Go › Go to Folder…**, paste the path).
 
 Your desktop keeps the last still frame; pick another picture in **System Settings › Wallpaper**.
@@ -108,10 +108,10 @@ Your desktop keeps the last still frame; pick another picture in **System Settin
 ## Questions
 
 **Does it use much battery?** Playing 4K video costs some power: on an Apple silicon Mac,
-MotionWall uses roughly 3–15% of one CPU core while playing, depending on the video and
-whether Smooth Loop is on. It pauses behind full-screen apps and while the screen is off.
-For the lowest use, choose an HEVC (H.265) video and turn off Smooth Loop if your video
-already loops.
+MotionWall uses roughly 3–8% of one CPU core and about 20–30 MB of memory while playing,
+depending on the video. It pauses behind full-screen apps and while the screen is off.
+With Smooth Loop on, it spends a few seconds preparing the loop the first time you play a
+video (the menu shows **Preparing Smooth Loop…**), then keeps that version in its folder.
 
 **The swipe between Spaces shows a still picture for a moment.** That's on purpose: while
 macOS animates the swipe it shows each Space's desktop picture, so MotionWall sets that

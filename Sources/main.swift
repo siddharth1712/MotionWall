@@ -17,6 +17,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var busyMessage: String?
     private var activity: NSObjectProtocol?
     private var widgets: WidgetOverlay?
+    /// Renders the Smooth Loop file for the current video while the plain video plays.
+    private var loopRender: Task<Void, Never>?
+    /// The display size the playing Smooth Loop was rendered for; nil while playing the plain video.
+    private var loopTarget: CGSize?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // A second copy (for example opened by hand while the login item runs) hands over and quits.
@@ -71,14 +75,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: playback
 
+    /// Plays the Smooth Loop file if it's ready; otherwise plays the video as it is, renders the
+    /// loop in the background and switches to it when it's done.
     private func play(_ video: URL) {
+        loopRender?.cancel()
+        loopRender = nil
         Task { @MainActor in
+            let target = SmoothLoop.targetSize()
+            let ready = Library.smoothLoop ? SmoothLoop.existing(for: video, target: target) : nil
             do {
-                loop = try await makeLoop(url: video, crossfade: Library.smoothLoop)
+                loop = try await makeLoop(url: ready ?? video)
+                loopTarget = ready == nil ? nil : target
                 rebuildWindows()
                 DesktopStill.apply(videoURL: video)
             } catch {
                 alert("MotionWall can't play this video", "\(video.lastPathComponent): \(error.localizedDescription)")
+                return
+            }
+            if Library.smoothLoop, ready == nil { renderSmoothLoop(video, target: target) }
+        }
+    }
+
+    private func renderSmoothLoop(_ video: URL, target: CGSize) {
+        loopRender = Task { @MainActor in
+            defer { if !Task.isCancelled { loopRender = nil } }
+            do {
+                guard let file = try await SmoothLoop.render(video: video, target: target),
+                      !Task.isCancelled, Library.smoothLoop, Library.currentVideo == video else { return }
+                loop = try await makeLoop(url: file)
+                loopTarget = target
+                rebuildWindows()
+            } catch is CancellationError {
+            } catch {
+                // The plain video keeps playing; it just jumps at the loop point.
+                NSLog("MotionWall: couldn't prepare the smooth loop: \(error)")
             }
         }
     }
@@ -86,6 +116,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func screensChanged() {
         rebuildWindows()
         MainActor.assumeIsolated { widgets?.rebuild() }   // screen notifications arrive on the main thread
+        // A bigger display needs a bigger Smooth Loop; a smaller one shows the current one fine.
+        let target = MainActor.assumeIsolated { SmoothLoop.targetSize() }
+        if let video = Library.currentVideo, Library.smoothLoop, let loopTarget,
+           target.width > loopTarget.width || target.height > loopTarget.height {
+            play(video)
+        }
     }
 
     private func rebuildWindows() {
@@ -133,6 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             menu.addItem(disabled("No video chosen"))
         }
+        if loopRender != nil { menu.addItem(disabled("Preparing Smooth Loop…")) }
         menu.addItem(item("Choose Video…", #selector(chooseVideo), key: "o"))
         if Library.currentVideo != nil {
             menu.addItem(item(userPaused ? "Resume" : "Pause", #selector(togglePause), key: "p"))

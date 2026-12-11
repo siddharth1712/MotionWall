@@ -49,6 +49,7 @@ enum Library {
             try fm.moveItem(at: staged, to: dest)
         }
         defaults.set(dest.path, forKey: "videoPath")
+        SmoothLoop.removeAll()          // made from the previous video
         for old in (try? fm.contentsOfDirectory(at: videos, includingPropertiesForKeys: nil)) ?? []
         where old.standardizedFileURL != dest.standardizedFileURL && !old.lastPathComponent.hasPrefix(".incoming-") {
             try? fm.removeItem(at: old)

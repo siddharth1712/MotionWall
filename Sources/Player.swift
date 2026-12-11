@@ -40,7 +40,6 @@ final class DesktopVideoWindow {
         maxPosterSize = CGSize(width: screen.frame.width * screen.backingScaleFactor,
                                height: screen.frame.height * screen.backingScaleFactor)
         let item = AVPlayerItem(asset: loop.asset)
-        item.videoComposition = loop.videoComposition
         player.isMuted = true
         player.preventsDisplaySleepDuringVideoPlayback = false   // a wallpaper must not keep the screen awake
         looper = AVPlayerLooper(player: player, templateItem: item)
@@ -86,7 +85,6 @@ final class DesktopVideoWindow {
     /// Decodes one frame off the main thread and puts it under the video.
     private func updatePoster(at time: CMTime) {
         let gen = AVAssetImageGenerator(asset: loop.asset)
-        gen.videoComposition = loop.videoComposition
         gen.appliesPreferredTrackTransform = true
         gen.maximumSize = maxPosterSize
         gen.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 10)
@@ -174,69 +172,163 @@ enum DesktopStill {
 
 struct LoopVideo {
     let asset: AVAsset
-    let videoComposition: AVVideoComposition?
 }
 
-/// Prepares a video to loop without a visible restart. Nothing is re-encoded or saved.
-///
-/// - Video track only. A sound track even slightly shorter than the picture makes the player
-///   freeze for about 100 ms at every loop point; the wallpaper is muted anyway.
-/// - Smooth loop (optional). Most clips' last frame isn't the frame before their first, so the
-///   picture jumps when it starts over. With F ≈ 1 s, one pass plays the source from F to
-///   end − F, then crossfades the source's last F seconds into its first F seconds, ending just
-///   before frame F, where the next pass starts. Each pass begins on plain playback at a
-///   keyframe, so the player has one decoder to start at the loop point.
-func makeLoop(url: URL, crossfade: Bool) async throws -> LoopVideo {
+/// The video track of `url`, ready for `AVPlayerLooper`. A sound track even slightly shorter than
+/// the picture makes the player freeze for about 100 ms at every loop point, and the wallpaper is
+/// muted anyway, so only the picture is kept.
+func makeLoop(url: URL) async throws -> LoopVideo {
     let source = AVURLAsset(url: url)
-    let asIs = { LoopVideo(asset: source, videoComposition: nil) }
-    guard let track = try await source.loadTracks(withMediaType: .video).first else { return asIs() }
-    let (range, transform, size, fps) = try await track.load(.timeRange, .preferredTransform,
-                                                             .naturalSize, .nominalFrameRate)
-    guard crossfade, range.duration.seconds >= 4 else {
-        let comp = AVMutableComposition()
-        guard let out = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
-        else { return asIs() }
-        out.preferredTransform = transform
-        try out.insertTimeRange(range, of: track, at: .zero)
-        return LoopVideo(asset: comp, videoComposition: nil)
-    }
-
-    // F: the keyframe at or just before 1 s, so each pass begins on a keyframe.
-    var fade = CMTime(seconds: 1, preferredTimescale: 600)
-    if let cursor = track.makeSampleCursor(presentationTimeStamp: range.start + fade) {
-        while !cursor.currentSampleSyncInfo.sampleIsFullSync.boolValue,
-              cursor.stepInPresentationOrder(byCount: -1) == -1 {}
-        let k = cursor.presentationTimeStamp - range.start
-        if cursor.currentSampleSyncInfo.sampleIsFullSync.boolValue, k.seconds >= 0.25 { fade = k }
-    }
-    let plainLength = range.duration - fade - fade        // source F … end − F
+    guard let track = try await source.loadTracks(withMediaType: .video).first else { return LoopVideo(asset: source) }
+    let (range, transform) = try await track.load(.timeRange, .preferredTransform)
     let comp = AVMutableComposition()
-    guard let main = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
-          let tail = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
-    else { return asIs() }
-    try main.insertTimeRange(CMTimeRange(start: range.start + fade, duration: plainLength), of: track, at: .zero)
-    try main.insertTimeRange(CMTimeRange(start: range.start, duration: fade), of: track, at: plainLength)
-    try tail.insertTimeRange(CMTimeRange(start: range.end - fade, duration: fade), of: track, at: plainLength)
+    guard let out = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
+    else { return LoopVideo(asset: source) }
+    out.preferredTransform = transform
+    try out.insertTimeRange(range, of: track, at: .zero)
+    return LoopVideo(asset: comp)
+}
 
-    func layer(_ t: AVCompositionTrack) -> AVMutableVideoCompositionLayerInstruction {
-        let l = AVMutableVideoCompositionLayerInstruction(assetTrack: t)
-        l.setTransform(transform, at: .zero)
-        return l
+/// Smooth Loop: most clips' last frame isn't the frame before their first, so the picture jumps
+/// when the clip starts over. MotionWall renders a version whose end fades into its start, once,
+/// saves it in `Loops`, and plays that file like any other video.
+///
+/// Blending the frames live instead would make AVFoundation render every full-size frame into
+/// MotionWall's own memory: 1–2 GB for a 4K clip, against about 15 MB for plain playback.
+enum SmoothLoop {
+    static let folder = Library.folder.appendingPathComponent("Loops")
+
+    /// The pixel size to render: enough to fill the largest display, never larger than the video.
+    @MainActor static func targetSize() -> CGSize {
+        NSScreen.screens.reduce(CGSize.zero) { size, screen in
+            CGSize(width: max(size.width, screen.frame.width * screen.backingScaleFactor),
+                   height: max(size.height, screen.frame.height * screen.backingScaleFactor))
+        }
     }
-    let plain = AVMutableVideoCompositionInstruction()
-    plain.timeRange = CMTimeRange(start: .zero, duration: plainLength)
-    plain.layerInstructions = [layer(main)]
-    let fadeRange = CMTimeRange(start: plainLength, duration: fade)
-    let tailLayer = layer(tail)
-    tailLayer.setOpacityRamp(fromStartOpacity: 1, toEndOpacity: 0, timeRange: fadeRange)
-    let blend = AVMutableVideoCompositionInstruction()
-    blend.timeRange = fadeRange
-    blend.layerInstructions = [tailLayer, layer(main)]          // first = on top
 
-    let vc = AVMutableVideoComposition()
-    vc.instructions = [plain, blend]
-    let shown = size.applying(transform)
-    vc.renderSize = CGSize(width: abs(shown.width), height: abs(shown.height))
-    vc.frameDuration = CMTime(value: 1, timescale: CMTimeScale((fps > 0 ? fps : 30).rounded()))
-    return LoopVideo(asset: comp, videoComposition: vc)
+    /// Where the rendered loop for this video and size lives. The name records what it was made
+    /// from, so a different video, a changed file or a bigger display gets a new render.
+    static func file(for video: URL, target: CGSize) -> URL {
+        let bytes = (try? FileManager.default.attributesOfItem(atPath: video.path)[.size] as? Int) ?? 0
+        let name = "\(video.deletingPathExtension().lastPathComponent)-\(bytes)-\(Int(target.width))x\(Int(target.height))-v1.mp4"
+        return folder.appendingPathComponent(name)
+    }
+
+    static func existing(for video: URL, target: CGSize) -> URL? {
+        let url = file(for: video, target: target)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    /// Renders the loop (seconds for a short 4K clip), then removes loops made for other videos or
+    /// sizes. Returns nil for clips too short to fade (under 4 s), which play as they are.
+    static func render(video: URL, target: CGSize) async throws -> URL? {
+        let dest = file(for: video, target: target)
+        if FileManager.default.fileExists(atPath: dest.path) { return dest }
+        guard let (asset, composition) = try await crossfade(video, target: target) else { return nil }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let staged = folder.appendingPathComponent(".rendering-\(UUID().uuidString).mp4")
+        defer { try? FileManager.default.removeItem(at: staged) }
+        // HEVC where the Mac can encode it (all Apple silicon), otherwise H.264.
+        var lastError: Error?
+        for preset in [AVAssetExportPresetHEVCHighestQuality, AVAssetExportPresetHighestQuality] {
+            do {
+                try await export(asset, composition, preset: preset, to: staged)
+                lastError = nil
+                break
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                lastError = error
+                try? FileManager.default.removeItem(at: staged)
+            }
+        }
+        if let lastError { throw lastError }
+        try FileManager.default.moveItem(at: staged, to: dest)
+        for old in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        where old != dest && !old.lastPathComponent.hasPrefix(".rendering-") {
+            try? FileManager.default.removeItem(at: old)
+        }
+        return dest
+    }
+
+    /// Removes every rendered loop, for example when a new video is chosen.
+    static func removeAll() {
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    private static func export(_ asset: AVAsset, _ composition: AVVideoComposition, preset: String, to url: URL) async throws {
+        guard let session = AVAssetExportSession(asset: asset, presetName: preset) else {
+            throw NSError(domain: "MotionWall", code: 2, userInfo: [NSLocalizedDescriptionKey: "No exporter for \(preset)"])
+        }
+        session.videoComposition = composition
+        session.outputURL = url
+        session.outputFileType = .mp4
+        nonisolated(unsafe) let s = session
+        try await withTaskCancellationHandler {
+            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                s.exportAsynchronously { done.resume() }
+            }
+            if Task.isCancelled { throw CancellationError() }
+            if s.status != .completed {
+                throw s.error ?? NSError(domain: "MotionWall", code: 3, userInfo: [NSLocalizedDescriptionKey: "Rendering stopped (\(s.status.rawValue))"])
+            }
+        } onCancel: {
+            s.cancelExport()
+        }
+    }
+
+    /// With F ≈ 1 s: one pass plays the source from F to end − F, then crossfades the source's
+    /// last F seconds into its first F seconds, ending just before frame F, where the next pass
+    /// starts. So the rendered file's last frame leads straight into its first.
+    private static func crossfade(_ url: URL, target: CGSize) async throws -> (AVAsset, AVVideoComposition)? {
+        let source = AVURLAsset(url: url)
+        guard let track = try await source.loadTracks(withMediaType: .video).first else { return nil }
+        let (range, transform, size, fps) = try await track.load(.timeRange, .preferredTransform,
+                                                                 .naturalSize, .nominalFrameRate)
+        guard range.duration.seconds >= 4 else { return nil }
+
+        // F: the keyframe at or just before 1 s, so each pass begins on a keyframe.
+        var fade = CMTime(seconds: 1, preferredTimescale: 600)
+        if let cursor = track.makeSampleCursor(presentationTimeStamp: range.start + fade) {
+            while !cursor.currentSampleSyncInfo.sampleIsFullSync.boolValue,
+                  cursor.stepInPresentationOrder(byCount: -1) == -1 {}
+            let k = cursor.presentationTimeStamp - range.start
+            if cursor.currentSampleSyncInfo.sampleIsFullSync.boolValue, k.seconds >= 0.25 { fade = k }
+        }
+        let plainLength = range.duration - fade - fade        // source F … end − F
+        let comp = AVMutableComposition()
+        guard let main = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
+              let tail = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
+        else { return nil }
+        try main.insertTimeRange(CMTimeRange(start: range.start + fade, duration: plainLength), of: track, at: .zero)
+        try main.insertTimeRange(CMTimeRange(start: range.start, duration: fade), of: track, at: plainLength)
+        try tail.insertTimeRange(CMTimeRange(start: range.end - fade, duration: fade), of: track, at: plainLength)
+
+        // Upright size of the video, then scaled down to fill `target` (never up).
+        let upright = size.applying(transform)
+        let shown = CGSize(width: abs(upright.width), height: abs(upright.height))
+        let scale = min(1, max(target.width / shown.width, target.height / shown.height))
+        let place = transform.concatenating(CGAffineTransform(scaleX: scale, y: scale))
+        func layer(_ t: AVCompositionTrack) -> AVMutableVideoCompositionLayerInstruction {
+            let l = AVMutableVideoCompositionLayerInstruction(assetTrack: t)
+            l.setTransform(place, at: .zero)
+            return l
+        }
+        let plain = AVMutableVideoCompositionInstruction()
+        plain.timeRange = CMTimeRange(start: .zero, duration: plainLength)
+        plain.layerInstructions = [layer(main)]
+        let fadeRange = CMTimeRange(start: plainLength, duration: fade)
+        let tailLayer = layer(tail)
+        tailLayer.setOpacityRamp(fromStartOpacity: 1, toEndOpacity: 0, timeRange: fadeRange)
+        let blend = AVMutableVideoCompositionInstruction()
+        blend.timeRange = fadeRange
+        blend.layerInstructions = [tailLayer, layer(main)]          // first = on top
+
+        let vc = AVMutableVideoComposition()
+        vc.instructions = [plain, blend]
+        // Encoders want even dimensions.
+        vc.renderSize = CGSize(width: (shown.width * scale / 2).rounded() * 2, height: (shown.height * scale / 2).rounded() * 2)
+        vc.frameDuration = CMTime(value: 1, timescale: CMTimeScale((fps > 0 ? fps : 30).rounded()))
+        return (comp, vc)
+    }
 }
