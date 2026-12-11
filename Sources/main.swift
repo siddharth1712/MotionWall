@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Shown greyed out at the top of the menu while something slow runs.
     private var busyMessage: String?
     private var activity: NSObjectProtocol?
+    private var widgets: WidgetOverlay?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // A second copy (for example opened by hand while the login item runs) hands over and quits.
@@ -36,7 +37,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.menu = menu
         updateIcon()
 
-        NotificationCenter.default.addObserver(self, selector: #selector(rebuildWindows),
+        WidgetFonts.registerAll()
+        widgets = WidgetOverlay()
+
+        NotificationCenter.default.addObserver(self, selector: #selector(screensChanged),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
         let ws = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.activeSpaceDidChangeNotification,
@@ -79,7 +83,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc private func rebuildWindows() {
+    @objc private func screensChanged() {
+        rebuildWindows()
+        MainActor.assumeIsolated { widgets?.rebuild() }   // screen notifications arrive on the main thread
+    }
+
+    private func rebuildWindows() {
         windows.forEach { $0.close() }
         windows = []
         guard let loop else { return }
@@ -139,6 +148,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(item("Open at Login", #selector(toggleLogin), on: SMAppService.mainApp.status == .enabled))
         menu.addItem(.separator())
 
+        menu.addItem(item("Widgets…", #selector(showWidgets), key: ","))
+        if !WidgetStore.shared.widgets.isEmpty {
+            menu.addItem(item(WidgetStore.shared.moving ? "Done Moving Widgets" : "Move Widgets",
+                              #selector(toggleMovingWidgets)))
+        }
+        menu.addItem(.separator())
+
         let lock = NSMenuItem(title: "Lock Screen", action: nil, keyEquivalent: "")
         let sub = NSMenu()
         let use = item("Use This Video on the Lock Screen…", #selector(useOnLockScreen))
@@ -196,6 +212,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
     }
+
+    @objc private func showWidgets() { MainActor.assumeIsolated { WidgetsWindowController.shared.show() } }
+    @objc private func toggleMovingWidgets() { MainActor.assumeIsolated { WidgetStore.shared.moving.toggle() } }
 
     @objc private func togglePause() { userPaused.toggle(); updatePause() }
     @objc private func toggleFullScreenPause() { Library.pauseBehindFullScreen.toggle(); updatePause() }

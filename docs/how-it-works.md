@@ -60,6 +60,22 @@ switches and quits (immediately and over the next half second, because the
 window list lags the animation), plus once a second. MotionWall also pauses
 while the displays sleep.
 
+## Widgets
+
+`Sources/WidgetStore.swift`, `Sources/WidgetOverlay.swift`, `Sources/WidgetsWindow.swift`
+
+- **Settings** are a list of widgets saved as JSON in
+  `~/Library/Application Support/MotionWall/widgets.json`. Each widget has a kind (day and date,
+  clock, date, text), a position as a fraction of the main display, and its style. Missing keys
+  keep their defaults, so older files still load.
+- **Drawing.** One borderless, transparent, click-through window on the main display, one level
+  above the video windows and below the desktop icons, with the same collection behaviour as the
+  video. SwiftUI draws each widget with a `TimelineView` that ticks once a second.
+- **Moving.** "Move Widgets" raises the window above the desktop icons, lets it take mouse events
+  and key focus, dims the desktop, and makes each widget draggable. Done (or Esc) puts it back.
+- **Fonts.** Added font files are copied to `MotionWall/Fonts` and registered for this process
+  with `CTFontManagerRegisterFontsForURL(.process)`, so they work without being installed.
+
 ## The Lock Screen
 
 `Sources/LockScreen.swift`

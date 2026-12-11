@@ -16,6 +16,7 @@ Any video, behind your desktop icons, on every display and every Space. Free and
 - **Stays out of the way.** It pauses behind full-screen apps and while the screen is off, and lives in the menu bar with no Dock icon.
 - **Works everywhere on your Mac:** every display, every Space, and while you swipe between Spaces.
 - **Can use your video on the Lock Screen** and screen saver too (optional).
+- **Desktop widgets:** a clock, the day and date, or your own words, in any font, right on your desktop.
 
 Needs macOS 14 Sonoma or later, on Apple silicon or Intel.
 
@@ -54,11 +55,31 @@ wavy M):
 | **Pause Behind Full-Screen Apps** | Saves battery while you work in a full-screen app. **Only on That Display** keeps other screens playing. |
 | **Smooth Loop** | Blends the end of the video into its start. Turn it off for videos that already loop perfectly. |
 | **Open at Login** | Start MotionWall whenever you log in. |
+| **Widgets…** | Add a clock, the day and date, or text to your desktop, and style it. |
+| **Move Widgets** | Drag your widgets where you want them, then click **Done**. |
 | **Lock Screen › Use This Video on the Lock Screen…** | Also show your video on the Lock Screen and screen saver (see below). |
 | **Quit MotionWall** | Stops the video. Your desktop keeps a still frame of it. |
 
 **Good videos for a wallpaper:** 4K or 1080p, 10–60 seconds, without hard cuts.
 Slow, ambient footage looks best. Use videos you have the right to use.
+
+## Widgets
+
+Choose **Widgets…** in the menu bar, then click **+** to add one:
+
+- **Day and Date:** the day in big spaced capitals, with the date and time underneath.
+- **Clock:** the time, with the date underneath if you like.
+- **Date** and **Text:** today's date, or any words you type.
+
+For each widget you can change the font, weight, size, letter spacing, colour, opacity and
+shadow, and switch between 12- and 24-hour time. Click **Move on Desktop**, drag your widgets
+into place, and click **Done** (or press Esc).
+
+**Use any font.** Click **Add Font File…** and choose an `.otf` or `.ttf` file. MotionWall
+keeps its own copy, so the font works even if it isn't installed on your Mac.
+
+Widgets sit above the video and below your desktop icons, and clicks pass straight through
+them. They appear on your main display (the one with the menu bar).
 
 ## Lock Screen (optional)
 
@@ -79,7 +100,7 @@ Good to know:
 1. If you used the Lock Screen option, choose **Lock Screen › Restore Original Lock Screen…** first.
 2. Turn off **Open at Login**, then choose **Quit MotionWall**.
 3. Drag **MotionWall** from Applications to the Bin.
-4. To remove its copy of your video and its settings, delete the folder
+4. To remove its copy of your video, your widgets and added fonts, delete the folder
    `~/Library/Application Support/MotionWall` (in Finder: **Go › Go to Folder…**, paste the path).
 
 Your desktop keeps the last still frame; pick another picture in **System Settings › Wallpaper**.
