@@ -168,10 +168,20 @@ final class WidgetOverlay {
     private let store = WidgetStore.shared
     private var window: OverlayWindow?
     private var observer: AnyCancellable?
+    private var spaceObserver: NSObjectProtocol?
 
     init() {
         observer = store.$moving.dropFirst().sink { [weak self] moving in
             DispatchQueue.main.async { self?.applyMoving(moving) }
+        }
+        // The window list lags the Space swipe, so check again a little after it.
+        spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            for delay in [0.1, 0.4] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                    MainActor.assumeIsolated { if let self { self.applyMoving(self.store.moving) } }
+                }
+            }
         }
         rebuild()
     }
@@ -185,15 +195,21 @@ final class WidgetOverlay {
         w.backgroundColor = .clear
         w.isOpaque = false
         w.hasShadow = false
-        w.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+        // Every desktop Space, but not other apps' full-screen Spaces: there's no desktop to put
+        // widgets on, and while moving they'd cover the full-screen app.
+        w.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         w.contentView = NSHostingView(rootView: WidgetLayer(store: store))
         w.setFrame(screen.frame, display: false)
         window = w
         applyMoving(store.moving)
     }
 
-    private func applyMoving(_ moving: Bool) {
+    private func applyMoving(_ wantMoving: Bool) {
         guard let window else { return }
+        // Raising the layer while another app is full screen shows it over that app. Wait for the
+        // desktop: the Space-change observer calls this again.
+        let main = NSScreen.screens.first?.displayID
+        let moving = wantMoving && !(main.map { FullscreenDetector.coveredDisplays().contains($0) } ?? false)
         window.level = moving ? Self.movingLevel : Self.level
         window.ignoresMouseEvents = !moving
         window.acceptsKey = moving

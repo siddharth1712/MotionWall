@@ -326,7 +326,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func showWidgets() { MainActor.assumeIsolated { WidgetsWindowController.shared.show() } }
-    @objc private func toggleMovingWidgets() { MainActor.assumeIsolated { WidgetStore.shared.moving.toggle() } }
+    /// Moving starts from the Widgets window, which takes you to the desktop first if a
+    /// full-screen app is in front.
+    @objc private func toggleMovingWidgets() {
+        MainActor.assumeIsolated {
+            let store = WidgetStore.shared
+            if store.moving { store.moving = false; return }
+            WidgetsWindowController.shared.show()
+            // Start once the switch to the desktop has finished (show() takes about 0.5 s).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { store.moving = true }
+        }
+    }
 
     @objc private func togglePause() { userPaused.toggle(); updatePause() }
     @objc private func toggleFullScreenPause() { Library.pauseBehindFullScreen.toggle(); updatePause() }

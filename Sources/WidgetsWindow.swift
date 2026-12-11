@@ -4,12 +4,18 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// MotionWall is a menu bar app, and macOS lets a menu bar app's windows open on top of another
+/// app's full-screen Space. The Widgets window is for arranging the desktop, so while it's open
+/// MotionWall becomes an ordinary app with a Dock icon: macOS then shows the window on a desktop
+/// Space and switches there, and you can get back to it from the Dock or Cmd-Tab.
 @MainActor
-final class WidgetsWindowController {
+final class WidgetsWindowController: NSObject, NSWindowDelegate {
     static let shared = WidgetsWindowController()
     private var window: NSWindow?
 
     func show() {
+        let wasMenuBarOnly = NSApp.activationPolicy() != .regular
+        NSApp.setActivationPolicy(.regular)
         if window == nil {
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 560),
                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -20,10 +26,21 @@ final class WidgetsWindowController {
             w.contentViewController = NSHostingController(rootView: WidgetsView(store: .shared))
             w.setContentSize(NSSize(width: 780, height: 560))
             w.center()
+            w.delegate = self
             window = w
         }
-        NSApp.activate()
-        window?.makeKeyAndOrderFront(nil)
+        // macOS applies the change to an ordinary app a moment later; a window shown before then
+        // still opens over the full-screen app. Once shown, activating MotionWall makes macOS
+        // switch to the desktop Space holding the window. A plain activate() can be refused
+        // while another app is full screen, so this asks firmly (measured: only this switches).
+        DispatchQueue.main.asyncAfter(deadline: .now() + (wasMenuBarOnly ? 0.3 : 0)) { [weak self] in
+            self?.window?.makeKeyAndOrderFront(nil)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.activate(ignoringOtherApps: true) }
+        }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)      // back to living only in the menu bar
     }
 }
 
