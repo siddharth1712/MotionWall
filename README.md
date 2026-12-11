@@ -16,6 +16,8 @@ Any video, behind your desktop icons, on every display and every Space. Free and
 - **Stays out of the way.** It pauses behind full-screen apps and while the screen is off, and lives in the menu bar with no Dock icon.
 - **Works everywhere on your Mac:** every display, every Space, and while you swipe between Spaces.
 - **Can use your video on the Lock Screen** and screen saver too (optional).
+- **Pictures too:** use a PNG, JPEG, HEIC or other picture as your wallpaper when you want something still.
+- **Sample videos** to try with one click.
 - **Desktop widgets:** a clock, the day and date, or your own words, in any font, right on your desktop.
 
 Needs macOS 14 Sonoma or later, on Apple silicon or Intel.
@@ -42,15 +44,16 @@ repository, and you can [build it yourself](#build-it-yourself).
 
 ## Use it
 
-When MotionWall opens, it asks you to **choose a video**. Pick any `.mp4` or
-`.mov`. MotionWall keeps its own copy, so you can move or delete the original.
+When MotionWall opens, choose a video (such as an `.mp4` or `.mov`) or a picture (such as a
+`.png`, `.jpg` or `.heic`), or click **Try a Sample**. MotionWall keeps its own copy, so you
+can move or delete the original.
 
 After that, everything is in the **MotionWall icon in the menu bar** (a small
 wavy M):
 
 | Menu item | What it does |
 | --- | --- |
-| **Choose Video…** | Switch to a different video. |
+| **Choose Wallpaper…** | Switch to a different video or picture. |
 | **Sample Videos** | Download and play one of MotionWall's sample wallpapers. |
 | **Pause / Resume** | Stop or restart the video. |
 | **Pause Behind Full-Screen Apps** | Saves battery while you work in a full-screen app. **Only on That Display** keeps other screens playing. |
@@ -109,7 +112,8 @@ Your desktop keeps the last still frame; pick another picture in **System Settin
 ## Questions
 
 **Where do I find videos?** Choose **Sample Videos** in the menu to try one of MotionWall's
-samples. It downloads (15–60 MB) and starts playing. Any `.mp4` or `.mov` video works too.
+samples (Flow, Neon City, Night Room, Rain and Water). It downloads (2–60 MB) and starts playing.
+Any `.mp4` or `.mov` video, or any picture, works too.
 
 **Does it use much battery?** Playing 4K video costs some power: on an Apple silicon Mac,
 MotionWall uses roughly 3–8% of one CPU core and about 20–30 MB of memory while playing,
@@ -144,7 +148,7 @@ The build script makes `build/MotionWall.app` (Apple silicon and Intel) and, in
 
 ## Status
 
-Version 1.2.1. Tested on macOS 26 on Apple silicon. The Intel build compiles but hasn't
+Version 1.3. Tested on macOS 26 on Apple silicon. The Intel build compiles but hasn't
 been tested on an Intel Mac yet; reports are welcome in
 [Issues](https://github.com/siddharth1712/MotionWall/issues).
 

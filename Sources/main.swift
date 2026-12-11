@@ -65,7 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         checkTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.updatePause() }
         checkTimer?.tolerance = 0.3
 
-        if let video = Library.currentVideo {
+        if let video = Library.currentWallpaper {
             play(video)
         } else {
             DispatchQueue.main.async { self.showWelcome() }
@@ -75,11 +75,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: playback
 
-    /// Plays the Smooth Loop file if it's ready; otherwise plays the video as it is, renders the
-    /// loop in the background and switches to it when it's done.
+    /// Shows the wallpaper. A picture becomes the macOS desktop picture, with no player running.
+    /// A video plays its Smooth Loop file if it's ready; otherwise it plays as it is while the
+    /// loop renders in the background, then switches to it.
     private func play(_ video: URL) {
         loopRender?.cancel()
         loopRender = nil
+        if Library.isPicture(video) {
+            loop = nil
+            loopTarget = nil
+            rebuildWindows()                  // closes any video windows
+            DesktopStill.setOnScreens(video)
+            updateIcon()
+            return
+        }
         Task { @MainActor in
             let target = SmoothLoop.targetSize()
             let ready = Library.smoothLoop ? SmoothLoop.existing(for: video, target: target) : nil
@@ -101,7 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             defer { if !Task.isCancelled { loopRender = nil } }
             do {
                 guard let file = try await SmoothLoop.render(video: video, target: target),
-                      !Task.isCancelled, Library.smoothLoop, Library.currentVideo == video else { return }
+                      !Task.isCancelled, Library.smoothLoop, Library.currentWallpaper == video else { return }
                 loop = try await makeLoop(url: file)
                 loopTarget = target
                 rebuildWindows()
@@ -116,9 +125,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func screensChanged() {
         rebuildWindows()
         MainActor.assumeIsolated { widgets?.rebuild() }   // screen notifications arrive on the main thread
+        applyDesktopStill()                               // a newly connected display has its own desktop picture
         // A bigger display needs a bigger Smooth Loop; a smaller one shows the current one fine.
         let target = MainActor.assumeIsolated { SmoothLoop.targetSize() }
-        if let video = Library.currentVideo, Library.smoothLoop, let loopTarget,
+        if let video = Library.currentWallpaper, Library.smoothLoop, let loopTarget,
            target.width > loopTarget.width || target.height > loopTarget.height {
             play(video)
         }
@@ -133,7 +143,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func applyDesktopStill() {
-        if let video = Library.currentVideo, loop != nil { DesktopStill.apply(videoURL: video) }
+        guard let wallpaper = Library.currentWallpaper else { return }
+        if Library.isPicture(wallpaper) { DesktopStill.setOnScreens(wallpaper) }
+        else if loop != nil { DesktopStill.apply(videoURL: wallpaper) }
     }
 
     /// The window list lags the swipe animation slightly, so check now and a few more times.
@@ -154,7 +166,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func updateIcon() {
-        let paused = windows.isEmpty || windows.allSatisfy(\.isPaused)
+        let picture = Library.currentWallpaper.map(Library.isPicture) ?? false
+        let paused = !picture && (windows.isEmpty || windows.allSatisfy(\.isPaused))
         statusItem?.button?.image = Mark.menuBarImage(paused: paused)
     }
 
@@ -164,25 +177,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.removeAllItems()
         if let busyMessage { menu.addItem(disabled(busyMessage)) ; menu.addItem(.separator()) }
 
-        if let video = Library.currentVideo {
-            menu.addItem(disabled("Playing: \(video.deletingPathExtension().lastPathComponent)"))
+        let wallpaper = Library.currentWallpaper
+        let isVideo = wallpaper.map { !Library.isPicture($0) } ?? false
+        if let wallpaper {
+            let name = wallpaper.deletingPathExtension().lastPathComponent
+            menu.addItem(disabled(isVideo ? "Playing: \(name)" : "Picture: \(name)"))
         } else {
-            menu.addItem(disabled("No video chosen"))
+            menu.addItem(disabled("No wallpaper chosen"))
         }
         if loopRender != nil { menu.addItem(disabled("Preparing Smooth Loop…")) }
-        menu.addItem(item("Choose Video…", #selector(chooseVideo), key: "o"))
+        menu.addItem(item("Choose Wallpaper…", #selector(chooseWallpaper), key: "o"))
         menu.addItem(samplesMenu())
-        if Library.currentVideo != nil {
+        if isVideo {
             menu.addItem(item(userPaused ? "Resume" : "Pause", #selector(togglePause), key: "p"))
         }
         menu.addItem(.separator())
 
-        menu.addItem(item("Pause Behind Full-Screen Apps", #selector(toggleFullScreenPause), on: Library.pauseBehindFullScreen))
-        let only = item("Only on That Display", #selector(toggleOnlyThatDisplay), on: Library.pauseOnlyThatDisplay)
-        only.indentationLevel = 1
-        only.isEnabled = Library.pauseBehindFullScreen
-        menu.addItem(only)
-        menu.addItem(item("Smooth Loop", #selector(toggleSmoothLoop), on: Library.smoothLoop))
+        // Playback settings only mean something for a video.
+        if isVideo || wallpaper == nil {
+            menu.addItem(item("Pause Behind Full-Screen Apps", #selector(toggleFullScreenPause), on: Library.pauseBehindFullScreen))
+            let only = item("Only on That Display", #selector(toggleOnlyThatDisplay), on: Library.pauseOnlyThatDisplay)
+            only.indentationLevel = 1
+            only.isEnabled = Library.pauseBehindFullScreen
+            menu.addItem(only)
+            menu.addItem(item("Smooth Loop", #selector(toggleSmoothLoop), on: Library.smoothLoop))
+        }
         menu.addItem(item("Open at Login", #selector(toggleLogin), on: SMAppService.mainApp.status == .enabled))
         menu.addItem(.separator())
 
@@ -196,7 +215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let lock = NSMenuItem(title: "Lock Screen", action: nil, keyEquivalent: "")
         let sub = NSMenu()
         let use = item("Use This Video on the Lock Screen…", #selector(useOnLockScreen))
-        use.isEnabled = Library.currentVideo != nil && busyMessage == nil
+        use.isEnabled = isVideo && busyMessage == nil
         sub.addItem(use)
         let restore = item("Restore Original Lock Screen…", #selector(restoreLockScreen))
         restore.isEnabled = LockScreenInstaller.real().hasBackup && busyMessage == nil
@@ -225,11 +244,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: actions
 
-    @objc private func chooseVideo() {
+    @objc private func chooseWallpaper() {
         let panel = NSOpenPanel()
-        panel.title = "Choose a video for your wallpaper"
+        panel.title = "Choose a video or picture for your wallpaper"
         panel.prompt = "Use as Wallpaper"
-        panel.allowedContentTypes = [.movie]
+        panel.allowedContentTypes = [.movie, .image]
         panel.allowsMultipleSelection = false
         NSApp.activate()
         guard panel.runModal() == .OK, let source = panel.url else { return }
@@ -237,16 +256,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             setBusy("Copying \(source.lastPathComponent)…")
             defer { setBusy(nil) }
             do {
-                let tracks = try await AVURLAsset(url: source).loadTracks(withMediaType: .video)
-                guard !tracks.isEmpty else {
-                    alert("That file has no video", "Choose a video file such as an .mp4 or .mov."); return
+                if Library.isPicture(source) {
+                    guard let image = CGImageSourceCreateWithURL(source as CFURL, nil),
+                          CGImageSourceGetCount(image) > 0 else {
+                        alert("MotionWall can't open that picture", "Choose a picture such as a .png, .jpg or .heic file."); return
+                    }
+                } else {
+                    let tracks = try await AVURLAsset(url: source).loadTracks(withMediaType: .video)
+                    guard !tracks.isEmpty else {
+                        alert("That file has no video", "Choose a video such as an .mp4 or .mov, or a picture."); return
+                    }
                 }
                 let video = try await Library.adopt(source)
                 userPaused = false
                 play(video)
                 offerLoginItemOnce()
             } catch {
-                alert("MotionWall couldn't use that video", error.localizedDescription)
+                alert("MotionWall couldn't use that file", error.localizedDescription)
             }
         }
     }
@@ -256,7 +282,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func samplesMenu() -> NSMenuItem {
         let parent = NSMenuItem(title: "Sample Videos", action: nil, keyEquivalent: "")
         let sub = NSMenu()
-        let playing = Library.currentVideo?.lastPathComponent
+        let playing = Library.currentWallpaper?.lastPathComponent
         for (i, sample) in Samples.list.enumerated() {
             let mb = Int((Double(sample.bytes) / 1_000_000).rounded())
             let entry = item("\(sample.name): \(sample.description) (\(mb) MB)", #selector(playSample(_:)),
@@ -307,7 +333,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleOnlyThatDisplay() { Library.pauseOnlyThatDisplay.toggle(); updatePause() }
     @objc private func toggleSmoothLoop() {
         Library.smoothLoop.toggle()
-        if let video = Library.currentVideo { play(video) }
+        if let video = Library.currentWallpaper { play(video) }
     }
 
     @objc private func toggleLogin() {
@@ -325,7 +351,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func useOnLockScreen() {
-        guard let video = Library.currentVideo else { return }
+        guard let video = Library.currentWallpaper else { return }
         let name = video.deletingPathExtension().lastPathComponent
         guard confirm("Use “\(name)” on the Lock Screen?",
                       """
@@ -356,7 +382,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                       button: "Restore") else { return }
         do {
             try LockScreenInstaller.real().restore()
-            if let video = Library.currentVideo, loop != nil { DesktopStill.apply(videoURL: video) }
+            if let video = Library.currentWallpaper, loop != nil { DesktopStill.apply(videoURL: video) }
             alert("Restored", "Your original Lock Screen is back.")
         } catch {
             alert("MotionWall couldn't restore the Lock Screen", "\(error)")
@@ -375,16 +401,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: first run
 
     private func showWelcome() {
-        guard !Library.hasShownWelcome || Library.currentVideo == nil else { return }
+        guard !Library.hasShownWelcome || Library.currentWallpaper == nil else { return }
         Library.hasShownWelcome = true
         switch choose("Welcome to MotionWall",
                    """
                    MotionWall plays a video behind your desktop icons, on every display and every Space.
 
-                   Choose a video of your own, or try one of MotionWall's sample videos. You can \
+                   Choose a video or picture of your own, or try one of MotionWall's sample videos. You can \
                    change it, pause it, or quit any time from the MotionWall icon in the menu bar.
-                   """, buttons: ["Choose Video…", "Try a Sample", "Later"]) {
-        case 0: chooseVideo()
+                   """, buttons: ["Choose Wallpaper…", "Try a Sample", "Later"]) {
+        case 0: chooseWallpaper()
         case 1: if let first = Samples.list.first { downloadAndPlay(first) }
         default: break
         }

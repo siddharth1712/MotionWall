@@ -147,17 +147,7 @@ enum DesktopStill {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let size = (try? FileManager.default.attributesOfItem(atPath: videoURL.path)[.size] as? Int) ?? 0
         let still = dir.appendingPathComponent("\(videoURL.deletingPathExtension().lastPathComponent)-\(size).png")
-        let setOnScreens = {
-            for screen in NSScreen.screens where NSWorkspace.shared.desktopImageURL(for: screen) != still {
-                do {
-                    try NSWorkspace.shared.setDesktopImageURL(still, for: screen, options: [
-                        .imageScaling: NSImageScaling.scaleProportionallyUpOrDown.rawValue,
-                        .allowClipping: true,          // fill the screen like the video does
-                        .fillColor: NSColor.black])
-                } catch { NSLog("MotionWall: couldn't set the desktop picture: \(error)") }
-            }
-        }
-        if FileManager.default.fileExists(atPath: still.path) { setOnScreens(); return }
+        if FileManager.default.fileExists(atPath: still.path) { setOnScreens(still); return }
         let gen = AVAssetImageGenerator(asset: AVURLAsset(url: videoURL))
         gen.appliesPreferredTrackTransform = true
         gen.generateCGImageAsynchronously(for: .zero) { image, _, _ in
@@ -165,7 +155,19 @@ enum DesktopStill {
                   let dest = CGImageDestinationCreateWithURL(still as CFURL, "public.png" as CFString, 1, nil) else { return }
             CGImageDestinationAddImage(dest, image, nil)
             guard CGImageDestinationFinalize(dest) else { return }
-            DispatchQueue.main.async(execute: setOnScreens)
+            DispatchQueue.main.async { setOnScreens(still) }
+        }
+    }
+
+    /// Makes `picture` the desktop picture on every screen, filling it like the video does.
+    static func setOnScreens(_ picture: URL) {
+        for screen in NSScreen.screens where NSWorkspace.shared.desktopImageURL(for: screen) != picture {
+            do {
+                try NSWorkspace.shared.setDesktopImageURL(picture, for: screen, options: [
+                    .imageScaling: NSImageScaling.scaleProportionallyUpOrDown.rawValue,
+                    .allowClipping: true,
+                    .fillColor: NSColor.black])
+            } catch { NSLog("MotionWall: couldn't set the desktop picture: \(error)") }
         }
     }
 }

@@ -71,6 +71,13 @@ switches and quits (immediately and over the next half second, because the
 window list lags the animation), plus once a second. MotionWall also pauses
 while the displays sleep.
 
+## Pictures
+
+A picture (anything that conforms to `public.image`: PNG, JPEG, HEIC, TIFF, …) is copied like a
+video, then set as the macOS desktop picture on every screen and every Space with
+`NSWorkspace.setDesktopImageURL`. No player or window runs, so a picture costs nothing while
+it's shown. Animated GIFs show as a still picture.
+
 ## Sample videos
 
 `Sources/Samples.swift`

@@ -1,6 +1,7 @@
 // Where MotionWall keeps its video and settings.
 
 import Foundation
+import UniformTypeIdentifiers
 
 enum Library {
     /// ~/Library/Application Support/MotionWall
@@ -10,12 +11,17 @@ enum Library {
 
     private static let defaults = UserDefaults.standard
 
-    /// The video MotionWall plays: its own copy inside `videos`, so moving or deleting the
-    /// original file doesn't break the wallpaper.
-    static var currentVideo: URL? {
+    /// The wallpaper, a video or a picture: MotionWall's own copy inside `videos`, so moving or
+    /// deleting the original file doesn't break it.
+    static var currentWallpaper: URL? {
         guard let path = defaults.string(forKey: "videoPath"),
               FileManager.default.isReadableFile(atPath: path) else { return nil }
         return URL(fileURLWithPath: path)
+    }
+
+    /// Whether a wallpaper file is a picture (PNG, JPEG, HEIC…) rather than a video.
+    static func isPicture(_ url: URL) -> Bool {
+        UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) ?? false
     }
 
     static var pauseBehindFullScreen: Bool {
