@@ -50,8 +50,9 @@ struct LockScreenInstaller {
         guard fm.fileExists(atPath: savedIndex.path) else {
             throw LockScreenError.badFile("MotionWall has no saved Lock Screen settings to restore.")
         }
-        // Put the original wallpaper selection back.
-        _ = try fm.replaceItemAt(indexURL, withItemAt: copyToTemp(savedIndex))
+        // Put back only the screen saver (Idle) choices that point at MotionWall's video, each from
+        // the saved settings. Everything else in the wallpaper settings stays as you have it now.
+        try Self.revertIdle(index: indexURL, saved: savedIndex, assetID: Self.assetID)
         // Remove only our own catalog entries, so Apple's later catalog updates are kept.
         if fm.fileExists(atPath: entriesURL.path) {
             var json = try loadEntries()
@@ -60,7 +61,45 @@ struct LockScreenInstaller {
         }
         try? fm.removeItem(at: videoURL)
         try? fm.removeItem(at: thumbURL)
+        try? fm.removeItem(at: originalBackup)         // done: nothing left to undo
         restartWallpaperService()
+    }
+
+    private static func assetID(of choice: Any?) -> String? {
+        guard let data = (choice as? [String: Any])?["Configuration"] as? Data,
+              let config = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any]
+        else { return nil }
+        return config["assetID"] as? String
+    }
+
+    /// Replaces each Idle slot that selects `assetID` with the saved settings' Idle slot at the same place
+    /// (or the saved all-displays one), leaving every other slot and setting alone.
+    static func revertIdle(index: URL, saved: URL, assetID: String) throws {
+        func load(_ url: URL) throws -> ([String: Any], PropertyListSerialization.PropertyListFormat) {
+            var format = PropertyListSerialization.PropertyListFormat.binary
+            guard let root = try PropertyListSerialization.propertyList(
+                from: Data(contentsOf: url), options: .mutableContainersAndLeaves, format: &format) as? [String: Any]
+            else { throw LockScreenError.badFile("\(url.lastPathComponent) is not a dictionary") }
+            return (root, format)
+        }
+        let (current, format) = try load(index)
+        let (original, _) = try load(saved)
+        let fallback = (original["AllSpacesAndDisplays"] as? [String: Any])?["Idle"]
+            ?? (original["SystemDefault"] as? [String: Any])?["Idle"]
+        func walk(_ node: Any, _ saved: Any?) -> Any {
+            guard var dict = node as? [String: Any] else { return node }
+            for (key, value) in dict {
+                if key == "Idle", let slot = value as? [String: Any],
+                   Self.assetID(of: (slot["Content"] as? [String: Any]).flatMap { ($0["Choices"] as? [Any])?.first }) == assetID {
+                    dict[key] = (saved as? [String: Any])?[key] ?? fallback ?? value
+                } else {
+                    dict[key] = walk(value, (saved as? [String: Any])?[key])
+                }
+            }
+            return dict
+        }
+        let reverted = walk(current, original)
+        try PropertyListSerialization.data(fromPropertyList: reverted, format: format, options: 0).write(to: index, options: .atomic)
     }
 
     // MARK: steps

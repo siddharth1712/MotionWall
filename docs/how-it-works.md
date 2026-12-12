@@ -280,9 +280,12 @@ public API only and needs MotionWall running.
 
 `Sources/LockScreen.swift` only undoes the old screen saver change. Before that first change,
 MotionWall copied `Index.plist` and `entries.json` to
-`~/Library/Application Support/MotionWall/LockScreen/original-backup/`. Restoring puts
-`Index.plist` back, removes only MotionWall's own catalogue entries, and deletes its video and
-thumbnail.
+`~/Library/Application Support/MotionWall/LockScreen/original-backup/`. Undoing replaces only the
+Idle (screen saver) slots that select MotionWall's video, each with the saved slot at the same
+place, so every other wallpaper setting stays as it is now; it removes MotionWall's own catalogue
+entries (keeping any later Apple updates), deletes its video and thumbnail, and deletes the backup.
+MotionWall never touches the Lock Screen clock, which macOS keeps in the login window's settings
+(`com.apple.loginwindow`).
 
 ## Security
 
