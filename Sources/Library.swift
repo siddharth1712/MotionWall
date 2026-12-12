@@ -1,6 +1,6 @@
 // Where MotionWall keeps its video and settings.
 
-import Foundation
+import AppKit
 import UniformTypeIdentifiers
 
 /// MotionWall's home page, for Help and the source code.
@@ -38,17 +38,141 @@ enum Library {
         get { defaults.object(forKey: "pauseOnlyThatDisplay") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "pauseOnlyThatDisplay") }
     }
-    static var smoothLoop: Bool {
-        get { defaults.object(forKey: "smoothLoop") as? Bool ?? true }
-        set { defaults.set(newValue, forKey: "smoothLoop") }
+    static var pauseOnBattery: Bool {
+        get { defaults.object(forKey: "pauseOnBattery") as? Bool ?? false }
+        set { defaults.set(newValue, forKey: "pauseOnBattery") }
+    }
+    static var pauseInLowPowerMode: Bool {
+        get { defaults.object(forKey: "pauseInLowPowerMode") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "pauseInLowPowerMode") }
     }
 
-    /// Videos MotionWall keeps: the current wallpaper and the downloaded samples. Their Smooth
-    /// Loop files and stills are kept too; those of anything else are removed.
-    static var keptVideos: [URL] {
-        let downloaded = (try? FileManager.default.contentsOfDirectory(at: samples, includingPropertiesForKeys: nil)) ?? []
-        return downloaded.filter { !$0.lastPathComponent.hasPrefix(".") } + [currentWallpaper].compactMap { $0 }
+    /// The loop style of a video with no settings of its own. Before 1.6 this was one Smooth Loop
+    /// switch for every video; its setting is the default.
+    static var defaultLoopStyle: LoopStyle {
+        defaults.object(forKey: "smoothLoop") as? Bool ?? true ? .blend : .plain
     }
+
+    // MARK: settings for each wallpaper
+
+    /// Settings are kept by the file's place in MotionWall's folder ("Videos/Rain.mp4"), so your
+    /// own file and a sample with the same name each keep their own.
+    private static func settingsKey(_ file: URL) -> String {
+        let path = file.standardizedFileURL.path, root = folder.standardizedFileURL.path + "/"
+        return path.hasPrefix(root) ? String(path.dropFirst(root.count)) : path
+    }
+    private static var allSettings: [String: Data] {
+        get { defaults.dictionary(forKey: "wallpaperSettings") as? [String: Data] ?? [:] }
+        set { defaults.set(newValue, forKey: "wallpaperSettings") }
+    }
+
+    static func settings(for file: URL) -> WallpaperSettings {
+        guard let data = allSettings[settingsKey(file)],
+              let saved = try? JSONDecoder().decode(WallpaperSettings.self, from: data)
+        else { return WallpaperSettings(loop: defaultLoopStyle) }
+        return saved.clamped
+    }
+
+    static func setSettings(_ settings: WallpaperSettings, for file: URL) {
+        allSettings[settingsKey(file)] = try? JSONEncoder().encode(settings.clamped)
+    }
+
+    // MARK: displays
+
+    /// A display's lasting name for settings: its UUID, which stays the same across restarts and
+    /// reconnecting, unlike its display ID.
+    static func displayKey(_ screen: NSScreen) -> String {
+        guard let uuid = CGDisplayCreateUUIDFromDisplayID(screen.displayID)?.takeRetainedValue(),
+              let text = CFUUIDCreateString(nil, uuid) else { return "id-\(screen.displayID)" }
+        return text as String
+    }
+
+    /// Displays with a wallpaper of their own, by display key. Displays not listed show
+    /// `currentWallpaper`. Kept while a display is disconnected, so it comes back as it was.
+    private static var displayWallpapers: [String: String] {
+        get { defaults.dictionary(forKey: "displayWallpapers") as? [String: String] ?? [:] }
+        set { defaults.set(newValue, forKey: "displayWallpapers") }
+    }
+
+    private static func readable(_ path: String?) -> URL? {
+        guard let path, FileManager.default.isReadableFile(atPath: path) else { return nil }
+        return URL(fileURLWithPath: path)
+    }
+
+    /// The wallpaper a display shows: its own, or the one for all displays.
+    static func wallpaper(forDisplay key: String?) -> URL? {
+        key.flatMap { readable(displayWallpapers[$0]) } ?? currentWallpaper
+    }
+    static func wallpaper(for screen: NSScreen) -> URL? { wallpaper(forDisplay: displayKey(screen)) }
+
+    /// Displays (by key) showing their own wallpaper, rather than the one for all displays.
+    static var ownWallpapers: [String: URL] { displayWallpapers.compactMapValues(readable) }
+
+    /// Every wallpaper set anywhere, including on displays that aren't connected now.
+    static var setWallpapers: [URL] { [currentWallpaper].compactMap { $0 } + Array(ownWallpapers.values) }
+
+    /// Makes `file` the wallpaper of one display, or of every display (`display` nil), which
+    /// also drops the displays' own wallpapers.
+    static func use(_ file: URL, display: String?) {
+        if let display {
+            displayWallpapers[display] = file.path
+        } else {
+            defaults.set(file.path, forKey: "videoPath")
+            displayWallpapers = [:]
+        }
+        pruneRendered()
+    }
+
+    private static func files(in folder: URL) -> [URL] {
+        let all = (try? FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: [.addedToDirectoryDateKey], options: .skipsHiddenFiles)) ?? []
+        func added(_ u: URL) -> Date { (try? u.resourceValues(forKeys: [.addedToDirectoryDateKey]).addedToDirectoryDate) ?? .distantPast }
+        return all.sorted { added($0) > added($1) }
+    }
+
+    /// Your own videos and pictures, newest first. Each stays until you remove it.
+    static var yours: [URL] { files(in: videos) }
+
+    /// Everything you can switch to: your own files, then the downloaded samples.
+    static var collection: [URL] { yours + files(in: samples) }
+
+    /// Everything MotionWall keeps: your library, the downloaded samples, and every wallpaper in
+    /// use. Their loop files and stills are kept too; those of anything else are removed.
+    static var keptVideos: [URL] { collection + setWallpapers }
+
+    static func pruneRendered() {
+        let kept = keptVideos
+        SmoothLoop.prune(keeping: kept)
+        DesktopStill.prune(keeping: kept)
+    }
+
+    /// Whether `file` is the wallpaper anywhere, so it can't be removed.
+    static func isInUse(_ file: URL) -> Bool {
+        setWallpapers.contains { $0.standardizedFileURL == file.standardizedFileURL }
+    }
+
+    /// The wallpaper after `file` for Next Wallpaper: among your favourites if you have two or
+    /// more, otherwise among everything in `collection`.
+    static func next(after file: URL?) -> URL? {
+        let all = collection
+        let favourites = all.filter { settings(for: $0).favourite }
+        let list = favourites.count >= 2 ? favourites : all
+        guard !list.isEmpty else { return nil }
+        let i = file.flatMap { f in list.firstIndex { $0.standardizedFileURL == f.standardizedFileURL } }
+        return list[((i ?? -1) + 1) % list.count]
+    }
+
+    /// Removes one of your own files and its settings. Not a wallpaper in use.
+    static func remove(_ file: URL) {
+        guard file.deletingLastPathComponent().standardizedFileURL == videos.standardizedFileURL,
+              !isInUse(file) else { return }
+        try? FileManager.default.removeItem(at: file)
+        allSettings[settingsKey(file)] = nil
+        pruneRendered()
+    }
+
+    /// Forgets the settings of a file that's gone (a deleted sample download).
+    static func forgetSettings(of file: URL) { allSettings[settingsKey(file)] = nil }
 
     /// Versions before 1.5 copied a sample into `videos` like any other file and deleted it on
     /// the next change. Moves such a copy into `samples`, so it counts as downloaded.
@@ -65,27 +189,33 @@ enum Library {
         }
     }
 
-    /// Makes `source` the current wallpaper and removes the previous one. A file of your own is
-    /// copied into MotionWall's folder first; a downloaded sample is used where it is. Runs off
-    /// the main thread; large videos take a few seconds.
-    static func adopt(_ source: URL) async throws -> URL {
+    /// The library file for `source`: a file already in your library or a downloaded sample is
+    /// used where it is; one from elsewhere is copied into your library (`videos`), unless the
+    /// library already has it (same name and size). Large videos take a few seconds.
+    static func add(_ source: URL) async throws -> URL {
+        try FileManager.default.createDirectory(at: videos, withIntermediateDirectories: true)
+        let folder = source.deletingLastPathComponent().standardizedFileURL
+        if folder == samples.standardizedFileURL || folder == videos.standardizedFileURL { return source }
+        return try await copyIn(source)
+    }
+
+    /// The library's copy of `source`: an existing one with the same name and size, or a new
+    /// copy, named "<name> 2", "<name> 3"… if a different file already has its name.
+    private static func copyIn(_ source: URL) async throws -> URL {
         let fm = FileManager.default
-        try fm.createDirectory(at: videos, withIntermediateDirectories: true)
-        let isSample = source.deletingLastPathComponent().standardizedFileURL == samples.standardizedFileURL
-        let dest = isSample ? source : videos.appendingPathComponent(source.lastPathComponent)
-        if source.standardizedFileURL != dest.standardizedFileURL {
-            let staged = videos.appendingPathComponent(".incoming-\(UUID().uuidString)-\(source.lastPathComponent)")
-            try await Task.detached { try fm.copyItem(at: source, to: staged) }.value
-            if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
-            try fm.moveItem(at: staged, to: dest)
+        func size(_ u: URL) -> Int? { try? fm.attributesOfItem(atPath: u.path)[.size] as? Int }
+        let base = source.deletingPathExtension().lastPathComponent, ext = source.pathExtension
+        var dest = videos.appendingPathComponent(source.lastPathComponent)
+        var n = 1
+        while fm.fileExists(atPath: dest.path) {
+            if size(dest) == size(source) { return dest }
+            n += 1
+            dest = videos.appendingPathComponent("\(base) \(n)").appendingPathExtension(ext)
         }
-        defaults.set(dest.path, forKey: "videoPath")
-        for old in (try? fm.contentsOfDirectory(at: videos, includingPropertiesForKeys: nil)) ?? []
-        where old.standardizedFileURL != dest.standardizedFileURL && !old.lastPathComponent.hasPrefix(".incoming-") {
-            try? fm.removeItem(at: old)
-        }
-        SmoothLoop.prune(keeping: keptVideos)
-        DesktopStill.prune(keeping: keptVideos)
+        let staged = videos.appendingPathComponent(".incoming-\(UUID().uuidString)-\(source.lastPathComponent)")
+        defer { try? fm.removeItem(at: staged) }
+        try await Task.detached { try fm.copyItem(at: source, to: staged) }.value
+        try fm.moveItem(at: staged, to: dest)
         return dest
     }
 }

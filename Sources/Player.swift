@@ -26,6 +26,11 @@ final class DesktopVideoWindow {
     /// Just above the desktop picture, below the desktop icons.
     static let level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) + 1)
 
+    /// Whether this window shows `loop` on `screen` as it is now, so it can be kept.
+    func shows(_ loop: LoopVideo, on screen: NSScreen) -> Bool {
+        self.loop === loop && displayID == screen.displayID && window.frame == screen.frame
+    }
+
     init(screen: NSScreen, loop: LoopVideo) {
         displayID = screen.displayID
         window = NSWindow(contentRect: screen.frame, styleMask: .borderless,
@@ -52,16 +57,25 @@ final class DesktopVideoWindow {
         let view = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))
         view.wantsLayer = true
         posterLayer.frame = view.bounds
-        posterLayer.contentsGravity = .resizeAspectFill
+        let fit = loop.settings.fit
+        posterLayer.contentsGravity = fit ? .resizeAspect : .resizeAspectFill
         posterLayer.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
         view.layer?.addSublayer(posterLayer)
         let layer = AVPlayerLayer(player: player)
         layer.frame = view.bounds
-        layer.videoGravity = .resizeAspectFill
+        layer.videoGravity = fit ? .resizeAspect : .resizeAspectFill
         layer.needsDisplayOnBoundsChange = true
         layer.contentsScale = screen.backingScaleFactor
         layer.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
         view.layer?.addSublayer(layer)
+        if loop.settings.dim > 0 {           // darker: black over the video, drawn by the GPU
+            let shade = CALayer()
+            shade.frame = view.bounds
+            shade.backgroundColor = .black
+            shade.opacity = Float(loop.settings.dim)
+            shade.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+            view.layer?.addSublayer(shade)
+        }
         view.autoresizingMask = [.width, .height]
         window.contentView = view
 
@@ -126,7 +140,13 @@ final class DesktopVideoWindow {
     func close() {
         readyObservation = nil
         onShown = nil
+        // Stop the looper and empty the player, and take the video out of the window, so nothing
+        // keeps decoding or holds frames once the window is gone.
+        looper.disableLooping()
         player.pause()
+        player.removeAllItems()
+        window.contentView = nil
+        window.orderOut(nil)
         window.close()
     }
 }
@@ -177,72 +197,162 @@ enum FullscreenDetector {
 /// While you swipe between Spaces, macOS slides in each Space's own desktop picture rather than
 /// MotionWall's window, so without this you'd briefly see whatever is underneath (often black).
 enum DesktopStill {
-    static func apply(videoURL: URL) {
-        Task { @MainActor in if let still = await still(for: videoURL) { setOnScreens(still) } }
-    }
-
-    /// The still of `videoURL`'s first frame, made once and kept in `Stills`. Takes about 0.2 s
-    /// for a new 4K video; nil if the frame can't be read or written.
+    /// Rendered desktop pictures: the first frame of each video, and darkened copies of pictures.
     static let folder = Library.folder.appendingPathComponent("Stills")
 
-    /// "<name>-<bytes>": the still's file name without its extension.
-    private static func stem(_ video: URL) -> String {
-        let size = (try? FileManager.default.attributesOfItem(atPath: video.path)[.size] as? Int) ?? 0
-        return "\(video.deletingPathExtension().lastPathComponent)-\(size)"
+    /// "<name>-<bytes>": the start of every still made from `file`.
+    private static func stem(_ file: URL) -> String {
+        let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? 0
+        return "\(file.deletingPathExtension().lastPathComponent)-\(size)"
     }
 
-    /// Removes stills of videos MotionWall no longer keeps.
-    static func prune(keeping videos: [URL]) {
-        removeFiles(in: folder, notStartingWith: videos.map { stem($0) + "." }, except: nil)
+    /// Removes stills of files MotionWall no longer keeps. A still is "<stem>.png", or
+    /// "<stem>~<what changed it>.<ext>" for a trimmed or darkened one.
+    static func prune(keeping files: [URL]) {
+        removeFiles(in: folder, notStartingWith: files.flatMap { [stem($0) + ".", stem($0) + "~"] }, except: nil)
     }
 
-    static func still(for videoURL: URL) async -> URL? {
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let still = folder.appendingPathComponent("\(stem(videoURL)).png")
-        if FileManager.default.fileExists(atPath: still.path) { return still }
-        let gen = AVAssetImageGenerator(asset: AVURLAsset(url: videoURL))
-        gen.appliesPreferredTrackTransform = true
-        guard let image = try? await gen.image(at: .zero).image,
-              let dest = CGImageDestinationCreateWithURL(still as CFURL, "public.png" as CFString, 1, nil) else { return nil }
-        CGImageDestinationAddImage(dest, image, nil)
-        return CGImageDestinationFinalize(dest) ? still : nil
+    /// The desktop picture for `file` with its settings: the picture itself, or a still made once
+    /// and kept in `Stills` (about 0.2 s for a new 4K video). A video's still is the first frame
+    /// that plays. Darkened as the wallpaper is. nil if it can't be read or written.
+    static func picture(for file: URL) async -> URL? {
+        let settings = Library.settings(for: file)
+        let isPicture = Library.isPicture(file)
+        if isPicture && settings.dim == 0 { return file }
+        var variant: [String] = []
+        if !isPicture, settings.start > 0 { variant.append("s\(Int((settings.start * 1000).rounded()))") }
+        if settings.dim > 0 { variant.append("d\(Int((settings.dim * 100).rounded()))") }
+        let name = stem(file) + (variant.isEmpty ? "" : "~" + variant.joined(separator: "-"))
+        let ext = isPicture ? "heic" : "png"
+        let fm = FileManager.default
+        try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let still = folder.appendingPathComponent(name).appendingPathExtension(ext)
+        if fm.fileExists(atPath: still.path) { return still }
+
+        var image: CGImage?
+        if isPicture {
+            let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                           kCGImageSourceCreateThumbnailWithTransform: true,
+                           kCGImageSourceThumbnailMaxPixelSize: 8192] as CFDictionary
+            image = CGImageSourceCreateWithURL(file as CFURL, nil).flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options) }
+        } else {
+            let asset = AVURLAsset(url: file)
+            let gen = AVAssetImageGenerator(asset: asset)
+            gen.appliesPreferredTrackTransform = true
+            gen.requestedTimeToleranceBefore = .zero
+            var at = CMTime.zero
+            if let track = try? await asset.loadTracks(withMediaType: .video).first,
+               let range = try? await track.load(.timeRange) {
+                at = settings.playRange(in: range).start - range.start
+            }
+            image = try? await gen.image(at: at).image
+        }
+        guard var image else { return nil }
+        if settings.dim > 0, let darker = darken(image, by: settings.dim) { image = darker }
+        let type = isPicture ? "public.heic" : "public.png"
+        guard let dest = CGImageDestinationCreateWithURL(still as CFURL, type as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, image, isPicture ? [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary : nil)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        // Each file has one set of settings, so its stills made with earlier settings can go.
+        for old in (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        where old != still && (old.lastPathComponent.hasPrefix(stem(file) + ".") || old.lastPathComponent.hasPrefix(stem(file) + "~")) {
+            try? fm.removeItem(at: old)
+        }
+        return still
     }
 
-    /// Makes `picture` the desktop picture on every screen, filling it like the video does.
-    static func setOnScreens(_ picture: URL) {
-        for screen in NSScreen.screens where NSWorkspace.shared.desktopImageURL(for: screen) != picture {
-            do {
-                try NSWorkspace.shared.setDesktopImageURL(picture, for: screen, options: [
-                    .imageScaling: NSImageScaling.scaleProportionallyUpOrDown.rawValue,
-                    .allowClipping: true,
-                    .fillColor: NSColor.black])
-            } catch { NSLog("MotionWall: couldn't set the desktop picture: \(error)") }
+    /// Darkens as the video window's black layer does: blended in sRGB, as the display shows it.
+    private static func darken(_ image: CGImage, by amount: Double) -> CGImage? {
+        guard let srgb = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: srgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        let rect = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        ctx.draw(image, in: rect)
+        ctx.setFillColor(CGColor(gray: 0, alpha: amount))
+        ctx.fill(rect)
+        return ctx.makeImage()
+    }
+
+    /// Makes `picture` the macOS desktop picture of `screen`, filling it like the video does (or
+    /// fitting, with black bars).
+    static func set(_ picture: URL, on screen: NSScreen, fit: Bool) {
+        let options: [NSWorkspace.DesktopImageOptionKey: Any] = [
+            .imageScaling: NSImageScaling.scaleProportionallyUpOrDown.rawValue,
+            .allowClipping: !fit,
+            .fillColor: NSColor.black]
+        let ws = NSWorkspace.shared
+        if ws.desktopImageURL(for: screen) == picture,
+           (ws.desktopImageOptions(for: screen)?[.allowClipping] as? Bool) == !fit { return }
+        do { try ws.setDesktopImageURL(picture, for: screen, options: options) }
+        catch { NSLog("MotionWall: couldn't set the desktop picture: \(error)") }
+    }
+
+    /// Gives every display the desktop picture of its wallpaper. A display's macOS desktop
+    /// picture shows in the menu bar and while you swipe between Spaces, so it matches.
+    @MainActor static func applyToScreens() async {
+        for screen in NSScreen.screens {
+            guard let file = Library.wallpaper(for: screen), let picture = await picture(for: file) else { continue }
+            set(picture, on: screen, fit: Library.settings(for: file).fit)
         }
     }
 }
 
-struct LoopVideo {
+/// A wallpaper video ready to play, with the settings it was made with. A class, so windows can
+/// tell whether they already show it.
+final class LoopVideo {
+    let file: URL
     let asset: AVAsset
+    let settings: WallpaperSettings
+    /// The display size its loop file was rendered for; nil while it plays the video as it is.
+    let target: CGSize?
+    init(file: URL, asset: AVAsset, settings: WallpaperSettings, target: CGSize?) {
+        self.file = file; self.asset = asset; self.settings = settings; self.target = target
+    }
 }
 
-/// The video track of `url`, ready for `AVPlayerLooper`. A sound track even slightly shorter than
-/// the picture makes the player freeze for about 100 ms at every loop point, and the wallpaper is
-/// muted anyway, so only the picture is kept.
-func makeLoop(url: URL) async throws -> LoopVideo {
-    let source = AVURLAsset(url: url)
-    guard let track = try await source.loadTracks(withMediaType: .video).first else { return LoopVideo(asset: source) }
-    let (range, transform) = try await track.load(.timeRange, .preferredTransform)
+/// The picture of `file` (or of its rendered loop, `rendered`), ready for `AVPlayerLooper`: the part
+/// that plays, at its speed. A rendered loop is already trimmed. A sound track even slightly shorter
+/// than the picture makes the player freeze for about 100 ms at every loop point, and the wallpaper
+/// is muted anyway, so only the picture is kept.
+func makeLoop(file: URL, settings: WallpaperSettings, rendered: URL? = nil, target: CGSize? = nil) async throws -> LoopVideo {
+    let source = AVURLAsset(url: rendered ?? file)
+    func whole() -> LoopVideo { LoopVideo(file: file, asset: source, settings: settings, target: target) }
+    guard let track = try await source.loadTracks(withMediaType: .video).first else { return whole() }
+    let (full, transform) = try await track.load(.timeRange, .preferredTransform)
+    let range = rendered == nil ? settings.playRange(in: full) : full
     let comp = AVMutableComposition()
     guard let out = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
-    else { return LoopVideo(asset: source) }
+    else { return whole() }
     out.preferredTransform = transform
     try out.insertTimeRange(range, of: track, at: .zero)
-    return LoopVideo(asset: comp)
+    if settings.speed != 1 {
+        out.scaleTimeRange(CMTimeRange(start: .zero, duration: range.duration),
+                           toDuration: CMTimeMultiplyByFloat64(range.duration, multiplier: 1 / settings.speed))
+    }
+    return LoopVideo(file: file, asset: comp, settings: settings, target: target)
 }
 
-/// Smooth Loop: most clips' last frame isn't the frame before their first, so the picture jumps
-/// when the clip starts over. MotionWall renders a version whose end fades into its start, once,
-/// saves it in `Loops`, and plays that file like any other video.
+/// How a video starts over.
+enum LoopStyle: String, CaseIterable, Identifiable, Codable {
+    /// Jumps straight back to the start: right for videos made to loop.
+    case plain
+    /// The end fades into the start.
+    case blend
+    /// Plays forward, then backward, so any motion loops without a jump or a fade.
+    case bounce
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .plain: return "Restart"
+        case .blend: return "Blend"
+        case .bounce: return "Forward and Back"
+        }
+    }
+}
+
+/// Loop files: most clips' last frame isn't the frame before their first, so the picture jumps
+/// when the clip starts over. MotionWall renders a version that loops without the jump (blended
+/// or forward and back), once, saves it in `Loops`, and plays that file like any other video.
 ///
 /// Blending the frames live instead would make AVFoundation render every full-size frame into
 /// MotionWall's own memory: 1–2 GB for a 4K clip, against about 15 MB for plain playback.
@@ -257,43 +367,58 @@ enum SmoothLoop {
         }
     }
 
-    /// Where the rendered loop for this video and size lives. The name records what it was made
-    /// from, so a different video, a changed file or a bigger display gets a new render.
-    static func file(for video: URL, target: CGSize) -> URL {
-        folder.appendingPathComponent("\(fileStem(video))\(Int(target.width))x\(Int(target.height))-v1.mp4")
+    /// The shape of the display with the menu bar, for previews.
+    @MainActor static var screenAspect: CGFloat {
+        guard let f = NSScreen.screens.first?.frame, f.height > 0 else { return 16 / 10 }
+        return f.width / f.height
     }
 
-    static func existing(for video: URL, target: CGSize) -> URL? {
-        let url = file(for: video, target: target)
+    /// Where the rendered loop for this video and size lives. The name records what it was made
+    /// from, so a different video, a changed file or a bigger display gets a new render.
+    static func file(for video: URL, target: CGSize, settings: WallpaperSettings) -> URL {
+        let kind = settings.loop == .bounce ? "-bounce" : ""
+        return folder.appendingPathComponent(
+            "\(fileStem(video))\(Int(target.width))x\(Int(target.height))\(kind)\(settings.trimTag)-v1.mp4")
+    }
+
+    static func existing(for video: URL, target: CGSize, settings: WallpaperSettings) -> URL? {
+        guard settings.loop != .plain else { return nil }
+        let url = file(for: video, target: target, settings: settings)
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
-    /// Renders the loop (seconds for a short 4K clip), then removes loops made for other videos or
-    /// sizes. Returns nil for clips too short to fade (under 4 s), which play as they are.
-    static func render(video: URL, target: CGSize) async throws -> URL? {
-        let dest = file(for: video, target: target)
+    /// Renders the loop of the part of the video that plays (seconds for a short 4K clip), then
+    /// removes the video's loops of other sizes, styles and trims. Returns nil when there's
+    /// nothing to render: `plain`, or a part too short to blend (under 4 s), which plays as it is.
+    static func render(video: URL, target: CGSize, settings: WallpaperSettings) async throws -> URL? {
+        guard settings.loop != .plain else { return nil }
+        let dest = file(for: video, target: target, settings: settings)
         if FileManager.default.fileExists(atPath: dest.path) { return dest }
-        guard let (asset, composition) = try await crossfade(video, target: target) else { return nil }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let staged = folder.appendingPathComponent(".rendering-\(UUID().uuidString).mp4")
         defer { try? FileManager.default.removeItem(at: staged) }
-        // HEVC where the Mac can encode it (all Apple silicon), otherwise H.264.
-        var lastError: Error?
-        for preset in [AVAssetExportPresetHEVCHighestQuality, AVAssetExportPresetHighestQuality] {
-            do {
-                try await export(asset, composition, preset: preset, to: staged)
-                lastError = nil
-                break
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                lastError = error
-                try? FileManager.default.removeItem(at: staged)
+        if settings.loop == .bounce {
+            guard try await ForwardAndBack.render(video, settings: settings, target: target, to: staged) else { return nil }
+        } else {
+            guard let (asset, composition) = try await crossfade(video, settings: settings, target: target) else { return nil }
+            // HEVC where the Mac can encode it (all Apple silicon), otherwise H.264.
+            var lastError: Error?
+            for preset in [AVAssetExportPresetHEVCHighestQuality, AVAssetExportPresetHighestQuality] {
+                do {
+                    try await export(asset, composition, preset: preset, to: staged)
+                    lastError = nil
+                    break
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    lastError = error
+                    try? FileManager.default.removeItem(at: staged)
+                }
             }
+            if let lastError { throw lastError }
         }
-        if let lastError { throw lastError }
         try FileManager.default.moveItem(at: staged, to: dest)
-        // A loop made for this video at another display size is no longer needed.
+        // A loop made for this video at another display size, style or trim is no longer needed.
         let prefix = fileStem(video)
         for old in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         where old != dest && old.lastPathComponent.hasPrefix(prefix) {
@@ -337,11 +462,12 @@ enum SmoothLoop {
     /// With F ≈ 1 s: one pass plays the source from F to end − F, then crossfades the source's
     /// last F seconds into its first F seconds, ending just before frame F, where the next pass
     /// starts. So the rendered file's last frame leads straight into its first.
-    private static func crossfade(_ url: URL, target: CGSize) async throws -> (AVAsset, AVVideoComposition)? {
+    private static func crossfade(_ url: URL, settings: WallpaperSettings, target: CGSize) async throws -> (AVAsset, AVVideoComposition)? {
         let source = AVURLAsset(url: url)
         guard let track = try await source.loadTracks(withMediaType: .video).first else { return nil }
-        let (range, transform, size, fps) = try await track.load(.timeRange, .preferredTransform,
-                                                                 .naturalSize, .nominalFrameRate)
+        let (full, transform, size, fps) = try await track.load(.timeRange, .preferredTransform,
+                                                                .naturalSize, .nominalFrameRate)
+        let range = settings.playRange(in: full)
         guard range.duration.seconds >= 4 else { return nil }
 
         // F: the keyframe at or just before 1 s, so each pass begins on a keyframe.

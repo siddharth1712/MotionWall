@@ -15,19 +15,28 @@ macOS's own wallpaper files for the optional Lock Screen feature.
   put in Mission Control, is skipped by Cmd-\`, and may sit next to full-screen
   apps.
 - **Playback.** `AVQueuePlayer` with `AVPlayerLooper`, drawn by an
-  `AVPlayerLayer` with aspect-fill. Muted, and it never keeps the display awake.
+  `AVPlayerLayer` with aspect-fill (aspect-fit for **Show all of it**). Muted, and
+  it never keeps the display awake. A darkened wallpaper has a black layer with
+  that opacity over the video, drawn by the GPU.
+- **Each display its own.** Windows are made per display from the wallpaper
+  that display shows. When something changes, a window already showing the
+  right video on an unchanged display stays, so the other displays don't
+  restart. A replaced window keeps playing until its replacement draws, then
+  stops its looper and empties its player, so it holds no frames once it's gone.
 - **Shown without taking focus.** The window starts transparent, is ordered
   front with `orderFrontRegardless`, and fades in.
 
 ### Seamless loops
 
-`makeLoop(url:)` and `SmoothLoop` in `Sources/Player.swift`
+`makeLoop(file:settings:)`, `SmoothLoop` in `Sources/Player.swift` and
+`Sources/ForwardAndBack.swift`. Each video has its own loop style: **Restart**,
+**Blend** or **Forward and Back**.
 
 1. **Video track only.** If a file's sound track is even slightly shorter than
    its picture (14.98 s against 15 s is common), `AVPlayerLooper` freezes the
    picture for about 100 ms at every loop point. MotionWall builds an
    `AVMutableComposition` from the video track alone.
-2. **Crossfade (Smooth Loop).** Most clips' last frame isn't the frame before
+2. **Crossfade (Blend).** Most clips' last frame isn't the frame before
    their first, so the picture jumps. With F ≈ 1 s, each pass plays the source
    from F to end − F, then fades the source's last F seconds out over its first
    F seconds (an `AVVideoComposition` opacity ramp), ending just before frame F,
@@ -38,19 +47,65 @@ macOS's own wallpaper files for the optional Lock Screen feature.
    to `MotionWall/Loops` (HEVC, or H.264 where the Mac can't encode HEVC),
    sized to fill the largest display and never larger than the source. Until it's
    ready (about 10 s for a 15 s 4K clip on an M3), the plain video plays. The
-   file name records the video, its size in bytes and the render size, so a new
-   video or a bigger display gets a new render, and older renders are removed.
+   file name records the video, its size in bytes, the render size, the style
+   and the trim, so a new video, a bigger display or a new trim gets a new
+   render, and the video's older renders are removed.
 
    Blending live during playback made AVFoundation render every full-size frame
    into MotionWall's own memory. Measured on a 15 s 4K 60 fps clip on an M3:
    1.1 GB on average with peaks of 1.8 GB, against 15 MB playing the rendered file
    (the whole app went from 2.5 GB to 20 MB, and from 17–20% to about 6% CPU).
 
-Measured on a 4K 60 fps clip: the change across the loop point became smaller
+4. **Forward and Back.** The video plays forward, then backward to its start,
+   so any motion loops with no jump and no fade. `AVAssetReaderTrackOutput`
+   reads every frame at its own time (a video composition output resamples onto
+   its own timeline, adding and dropping frames) and `AVAssetWriter` writes them
+   forward, then backward in chunks of 12 frames read from the end, since a
+   decoder only runs forward. Chunks start on the frame times read going forward,
+   because a reader asked to start mid-frame also hands over the frame before.
+   Each turn skips the end frame, so no frame shows twice. The bitrate is the
+   source's own, scaled to the new size. Measured: a 30 s 4K clip renders in
+   about 40 s with under 50 MB of memory, and mirrored frames match at SSIM
+   0.988–0.9996.
+
+Measured on a 4K 60 fps clip: the blend's change across the loop point became smaller
 than the clip's ordinary frame-to-frame changes, and frames arrived at the
 normal 16.7 ms interval across it. Where the first and last seconds differ a
 lot, the shine of bright details dips about 1% during the fade. Blending in
 linear light, or through the brighter of the two frames, measured worse.
+
+### Your wallpapers and their settings
+
+`Sources/Library.swift`, `Sources/WallpaperSettings.swift`, `Sources/Editor.swift`
+
+- **The library.** Your files live in `MotionWall/Videos` and stay until you remove
+  them; downloaded samples live in `MotionWall/Samples`. Adding a file that's
+  already there (same name and size) reuses it; a different file with the same
+  name becomes "name 2". A file in use on any display can't be removed.
+- **Settings per file.** `WallpaperSettings` holds a file's loop style, trim
+  (start and end in seconds), speed, darkness, fill or fit, and whether it's a
+  favourite. Library keeps them in the app's defaults, keyed by the file's place
+  in MotionWall's folder (`Videos/Rain.mp4`), so your file and a sample with the
+  same name keep their own. Values are clamped when read, and missing keys take
+  their defaults.
+- **Applying them.** The trim and speed change what plays: `makeLoop` inserts only
+  the part that plays (at least 1 s) and scales its time, and the loop renders
+  use only that part. Darkness and fill are applied while playing, so they need
+  no render. The desktop still is the first frame that plays, darkened the same
+  way (blended in sRGB, as the display shows the video's black layer), and a
+  darkened picture gets a darkened HEIC copy. Each file keeps one still.
+- **Next Wallpaper** goes through your favourites if you have two or more,
+  otherwise through your files and downloaded samples, newest first.
+- **Displays.** A display can have its own wallpaper, kept by the display's UUID
+  (`CGDisplayCreateUUIDFromDisplayID`), which stays the same across restarts and
+  reconnecting. Other displays show the wallpaper for all displays. Choosing a
+  wallpaper for **All Displays** clears the displays' own. Loop files are rendered
+  for the largest display, so moving a wallpaper between displays needs no new
+  render. The Lock Screen uses the wallpaper of the display with the menu bar,
+  and plays the original video without your edits.
+- **Adding files.** **Choose Your Own…**, **Add…**, dropping files on the window and
+  dropping them on the menu bar icon all go through one path: each file is
+  prepared (see Pictures) and added, and the first becomes the wallpaper.
 
 ### Swiping between Spaces
 
@@ -60,6 +115,15 @@ frame of the video as the real desktop picture with
 `NSWorkspace.setDesktopImageURL(_:for:options:)` on each Space it visits. A
 still frame also sits under the video layer inside the window, because macOS can
 drop a video layer's picture while the window is hidden.
+
+### Saving battery
+
+`Sources/PowerSource.swift`. **Pause in Low Power Mode** reads
+`ProcessInfo.isLowPowerModeEnabled` and its change notification. **Pause on
+battery power** reads the providing power source with
+`IOPSGetProvidingPowerSourceType` and listens with
+`IOPSNotificationCreateRunLoopSource`. Both feed the same pause decision as
+full-screen apps.
 
 ### Pausing behind full-screen apps
 
@@ -116,16 +180,16 @@ player or window runs, so a picture costs nothing while it's shown.
 - **Previews.** Each entry may give a small preview picture (640×400 JPEG in the repo's
   `previews/` folder, served by jsDelivr), shown on the sample's card.
 - **Kept after download.** A sample downloads to `MotionWall/Samples` and stays there, so
-  choosing it again plays it at once, from that folder, with no copy. Its Smooth Loop file and
-  desktop still are kept too. **Delete Download** (right-click its card) removes all three.
+  choosing it again plays it at once, from that folder, with no copy. Its loop file, desktop
+  still and settings are kept too. **Delete Download** (right-click its card) removes all three.
   A copy made by a version before 1.5 (in `MotionWall/Videos`) is moved there at launch.
 - **Only from MotionWall's repo.** The list comes from the internet, so an entry is used only
   if its video is on that repo's GitHub releases (HTTPS, `github.com/siddharth1712/motionwall-media/
   releases/download/…`) and its name is safe as a file name; a preview anywhere other than
   jsDelivr's copy of the repo is dropped.
-- **Clean-up.** Loops and stills are named after the video's name and size; whenever the
-  wallpaper changes, those of videos MotionWall no longer keeps (the current wallpaper and the
-  downloaded samples) are removed.
+- **Clean-up.** Loops and stills are named after the video's name and size; whenever a
+  wallpaper changes, those of files MotionWall no longer keeps (your library, the downloaded
+  samples and every wallpaper in use) are removed.
 
 ## Widgets
 

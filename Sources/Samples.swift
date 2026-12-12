@@ -115,12 +115,13 @@ enum Samples {
         return dest
     }
 
-    /// Deletes a downloaded sample to free space, with its Smooth Loop file and still.
+    /// Deletes a downloaded sample to free space, with its settings, loop files and still. Not
+    /// while it's a wallpaper.
     static func deleteDownload(_ sample: SampleVideo) {
-        guard let url = downloaded(sample) else { return }
+        guard let url = downloaded(sample), !Library.isInUse(url) else { return }
         try? FileManager.default.removeItem(at: url)
-        SmoothLoop.prune(keeping: Library.keptVideos)
-        DesktopStill.prune(keeping: Library.keptVideos)
+        Library.forgetSettings(of: url)
+        Library.pruneRendered()
     }
 
     private static func fetch(_ url: URL, to dest: URL, progress: @escaping @Sendable (Double) -> Void) async throws {

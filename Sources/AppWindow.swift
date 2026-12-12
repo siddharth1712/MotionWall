@@ -4,6 +4,7 @@
 import AppKit
 import ServiceManagement
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum AppSection: String, CaseIterable, Identifiable {
     case wallpaper, widgets, settings
@@ -31,20 +32,44 @@ final class AppModel: ObservableObject {
     static let shared = AppModel()
 
     struct Actions {
-        var chooseOwn: () -> Void = {}
-        var playSample: (SampleVideo) -> Void = { _ in }
+        /// Each `String?` is a display key; nil means every display.
+        var chooseFiles: (String?) -> Void = { _ in }
+        var addFiles: ([URL], String?) -> Void = { _, _ in }
+        var use: (URL, String?) -> Void = { _, _ in }
+        var playSample: (SampleVideo, String?) -> Void = { _, _ in }
         var deleteDownload: (SampleVideo) -> Void = { _ in }
+        var removeYours: (URL) -> Void = { _ in }
+        var saveSettings: (URL, WallpaperSettings) -> Void = { _, _ in }
         var togglePause: () -> Void = {}
+        var next: () -> Void = {}
         var playbackSettingsChanged: () -> Void = {}
-        var smoothLoopChanged: () -> Void = {}
         var useOnLockScreen: () -> Void = {}
         var restoreLockScreen: () -> Void = {}
         var setOpenAtLogin: (Bool) -> Void = { _ in }
     }
     var actions = Actions()
 
+    struct Display: Identifiable, Equatable {
+        let key: String
+        let name: String
+        var id: String { key }
+    }
+
+    /// A file whose editor is open.
+    struct Editing: Identifiable {
+        let file: URL
+        var id: URL { file }
+    }
+
     @Published var section = AppSection.wallpaper
-    @Published var wallpaper: URL?
+    /// The wallpaper of every display without one of its own.
+    @Published var mainWallpaper: URL?
+    /// Connected displays, the one with the menu bar first.
+    @Published var displays: [Display] = []
+    /// Displays (by key) with a wallpaper of their own.
+    @Published var ownWallpapers: [String: URL] = [:]
+    /// The display the Wallpaper section is choosing for; nil means every display.
+    @Published var target: String?
     @Published var paused = false
     /// What slow thing is running (copying, downloading, the Lock Screen), if anything.
     @Published var busy: String?
@@ -52,6 +77,13 @@ final class AppModel: ObservableObject {
     @Published var samples = Samples.list
     /// File names of the samples already downloaded.
     @Published var downloaded: Set<String> = []
+    /// Your own videos and pictures, newest first.
+    @Published var yours: [URL] = []
+    /// The settings of every file you can choose, by standardized file URL.
+    @Published var settings: [URL: WallpaperSettings] = [:]
+    /// Paused by the battery settings, not by you.
+    @Published var savingBattery = false
+    @Published var editing: Editing?
 
     @Published var pauseBehindFullScreen = Library.pauseBehindFullScreen {
         didSet { Library.pauseBehindFullScreen = pauseBehindFullScreen; actions.playbackSettingsChanged() }
@@ -59,12 +91,35 @@ final class AppModel: ObservableObject {
     @Published var pauseOnlyThatDisplay = Library.pauseOnlyThatDisplay {
         didSet { Library.pauseOnlyThatDisplay = pauseOnlyThatDisplay; actions.playbackSettingsChanged() }
     }
-    @Published var smoothLoop = Library.smoothLoop {
-        didSet { Library.smoothLoop = smoothLoop; actions.smoothLoopChanged() }
+    @Published var pauseOnBattery = Library.pauseOnBattery {
+        didSet { Library.pauseOnBattery = pauseOnBattery; actions.playbackSettingsChanged() }
+    }
+    @Published var pauseInLowPowerMode = Library.pauseInLowPowerMode {
+        didSet { Library.pauseInLowPowerMode = pauseInLowPowerMode; actions.playbackSettingsChanged() }
     }
 
+    /// The wallpaper of the display being chosen for (or of every display).
+    var wallpaper: URL? { target.flatMap { ownWallpapers[$0] } ?? mainWallpaper }
     var isVideo: Bool { wallpaper.map { !Library.isPicture($0) } ?? false }
     var wallpaperName: String? { wallpaper?.deletingPathExtension().lastPathComponent }
+    /// Whether connected displays show different wallpapers.
+    var displaysDiffer: Bool { displays.contains { ownWallpapers[$0.key] != nil } }
+
+    func settings(of file: URL) -> WallpaperSettings {
+        settings[file.standardizedFileURL] ?? WallpaperSettings(loop: Library.defaultLoopStyle)
+    }
+    func update(_ file: URL, _ change: (inout WallpaperSettings) -> Void) {
+        var s = settings(of: file)
+        change(&s)
+        actions.saveSettings(file, s)
+    }
+    /// Whether `file` is the wallpaper of any display, connected or not.
+    func inUse(_ file: URL) -> Bool {
+        let f = file.standardizedFileURL
+        return mainWallpaper?.standardizedFileURL == f || ownWallpapers.values.contains { $0.standardizedFileURL == f }
+    }
+    func isShownHere(_ file: URL) -> Bool { wallpaper?.standardizedFileURL == file.standardizedFileURL }
+    var canGoNext: Bool { yours.count + downloaded.count >= 2 }
 }
 
 /// One window for the whole app. MotionWall is a menu bar app, and macOS lets a menu bar app's
@@ -132,14 +187,32 @@ struct AppWindowView: View {
 
 struct WallpaperPane: View {
     @ObservedObject var model: AppModel
+    @State private var dropping = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 current
                 VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Your wallpapers").font(.title3.weight(.semibold))
+                        Spacer()
+                        Button("Add…") { model.actions.chooseFiles(model.target) }
+                            .disabled(model.busy != nil)
+                    }
+                    Text(model.yours.isEmpty
+                         ? "Videos and pictures you add stay here, so you can switch back to them. Drag files into this window to add them."
+                         : "Click one to switch to it. Right-click one to edit it, make it a favourite or remove it. Drag files here to add more.")
+                        .foregroundStyle(.secondary)
+                    if !model.yours.isEmpty {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 14)], spacing: 14) {
+                            ForEach(model.yours, id: \.self) { YourCard(file: $0, model: model) }
+                        }
+                    }
+                }
+                VStack(alignment: .leading, spacing: 12) {
                     Text("Sample videos").font(.title3.weight(.semibold))
-                    Text("Click one to make it your wallpaper. Each downloads once; right-click a downloaded one to delete it.")
+                    Text("Click one to make it your wallpaper. Each downloads once; right-click a downloaded one to edit or delete it.")
                         .foregroundStyle(.secondary)
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 14)], spacing: 14) {
                         ForEach(model.samples, id: \.url) { SampleCard(sample: $0, model: model) }
@@ -147,6 +220,34 @@ struct WallpaperPane: View {
                 }
             }
             .padding(24)
+        }
+        .overlay {
+            if dropping {
+                RoundedRectangle(cornerRadius: 14)
+                    .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 3, dash: [10, 6]))
+                    .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+                    .overlay(Label("Drop to add to your wallpapers", systemImage: "plus.circle.fill")
+                        .font(.title2.weight(.semibold))
+                        .padding(14).background(.regularMaterial, in: Capsule()))
+                    .padding(10)
+                    .allowsHitTesting(false)
+            }
+        }
+        .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in
+            guard model.busy == nil else { return false }
+            let target = model.target
+            Task { @MainActor in
+                var urls: [URL] = []
+                for p in providers {
+                    if let data = try? await p.loadItem(forTypeIdentifier: UTType.fileURL.identifier) as? Data,
+                       let file = URL(dataRepresentation: data, relativeTo: nil) { urls.append(file) }
+                }
+                if !urls.isEmpty { model.actions.addFiles(urls, target) }
+            }
+            return true
+        }
+        .sheet(item: $model.editing) { editing in
+            EditorView(file: editing.file, settings: model.settings(of: editing.file)) { model.actions.saveSettings(editing.file, $0) }
         }
         .task {
             await Samples.refreshOnce()
@@ -156,11 +257,19 @@ struct WallpaperPane: View {
 
     private var current: some View {
         HStack(alignment: .center, spacing: 18) {
-            DesktopPreview(wallpaper: model.wallpaper)
+            Thumbnail(file: model.wallpaper, settings: model.wallpaper.map(model.settings(of:)))
                 .frame(width: 220, height: 138)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.08)))
             VStack(alignment: .leading, spacing: 8) {
+                if model.displays.count > 1 {
+                    Picker("Show on", selection: $model.target) {
+                        Text("All Displays").tag(String?.none)
+                        ForEach(model.displays) { Text($0.name).tag(String?.some($0.key)) }
+                    }
+                    .fixedSize()
+                    .help("Choose a display to give it a wallpaper of its own")
+                }
                 if let name = model.wallpaperName {
                     Text(model.isVideo ? "Playing" : "Picture").font(.caption).foregroundStyle(.secondary)
                     Text(name).font(.title2.weight(.semibold)).lineLimit(1)
@@ -169,22 +278,45 @@ struct WallpaperPane: View {
                     Text("Choose a video or picture of your own, or try a sample below.")
                         .foregroundStyle(.secondary)
                 }
+                if model.target == nil && model.displaysDiffer {
+                    Text("Your displays show different wallpapers. Choosing one here puts it on all of them.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
                 if let busy = model.busy {
                     Label(busy, systemImage: "arrow.down.circle").foregroundStyle(.secondary)
                 } else if model.preparingLoop {
-                    Label("Preparing Smooth Loop…", systemImage: "hourglass").foregroundStyle(.secondary)
+                    Label("Preparing the loop…", systemImage: "hourglass").foregroundStyle(.secondary)
+                } else if model.savingBattery && !model.paused {
+                    Label("Paused to save battery", systemImage: "battery.50percent").foregroundStyle(.secondary)
                 }
                 HStack {
-                    Button("Choose Your Own…") { model.actions.chooseOwn() }
+                    Button("Choose Your Own…") { model.actions.chooseFiles(model.target) }
                         .keyboardShortcut("o")
-                        .controlSize(.large)
                         .disabled(model.busy != nil)
+                    if let file = model.wallpaper {
+                        Button("Edit…") { model.editing = .init(file: file) }
+                            .help("Trim it, change its speed, darken it, or show all of it")
+                    }
                     if model.isVideo {
                         Button(model.paused ? "Resume" : "Pause") { model.actions.togglePause() }
-                            .controlSize(.large)
+                    }
+                    if model.canGoNext {
+                        Button { model.actions.next() } label: { Image(systemName: "forward.fill") }
+                            .help("Next wallpaper: your favourites if you have two or more, otherwise all of them")
+                            .disabled(model.busy != nil)
                     }
                 }
-                Text("Any video (such as .mp4 or .mov) or picture (such as .png, .jpg or .heic).")
+                .controlSize(.large)
+                if let file = model.wallpaper, model.isVideo {
+                    Picker("Loop", selection: Binding(get: { model.settings(of: file).loop },
+                                                      set: { style in model.update(file) { $0.loop = style } })) {
+                        ForEach(LoopStyle.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .fixedSize()
+                    .help("Restart jumps back to the start. Blend fades the end into the start. Forward and Back plays the video backward to its start, so motion never jumps.")
+                }
+                Text("Any video (such as .mp4 or .mov) or picture (such as .png, .jpg or .heic). You can also drop files on this window or on the menu bar icon.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
@@ -192,21 +324,121 @@ struct WallpaperPane: View {
     }
 }
 
-/// The current desktop picture: MotionWall's still of the video, or the picture itself.
-private struct DesktopPreview: View {
-    let wallpaper: URL?
+/// The Playing or Favourite badges on a card.
+private struct CardBadges: View {
+    let playing: Bool
+    let elsewhere: Bool
+    let favourite: Bool
 
     var body: some View {
-        let url = NSScreen.main.flatMap { NSWorkspace.shared.desktopImageURL(for: $0) }
+        HStack(spacing: 6) {
+            if favourite {
+                Image(systemName: "star.fill").font(.caption).foregroundStyle(.yellow)
+                    .padding(6).background(.ultraThinMaterial, in: Circle())
+            }
+            Spacer()
+            if playing || elsewhere {
+                Label(playing ? "Playing" : "On a display", systemImage: playing ? "checkmark.circle.fill" : "display")
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(.ultraThinMaterial, in: Capsule())
+            }
+        }
+        .padding(8)
+    }
+}
+
+/// The right-click items every wallpaper card shares.
+private struct CardMenu: View {
+    let file: URL
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        Button("Edit…") { model.editing = .init(file: file) }
+        let favourite = model.settings(of: file).favourite
+        Button(favourite ? "Remove from Favourites" : "Add to Favourites") { model.update(file) { $0.favourite.toggle() } }
+        if model.displays.count > 1 {
+            Menu("Use On") {
+                Button("All Displays") { model.actions.use(file, nil) }
+                ForEach(model.displays) { d in Button(d.name) { model.actions.use(file, d.key) } }
+            }
+            .disabled(model.busy != nil)
+        }
+    }
+}
+
+/// One of your own videos or pictures.
+private struct YourCard: View {
+    let file: URL
+    @ObservedObject var model: AppModel
+    @State private var hovering = false
+
+    var body: some View {
+        let playing = model.isShownHere(file)
+        let inUse = model.inUse(file)
+        let name = file.deletingPathExtension().lastPathComponent
+        Button { model.actions.use(file, model.target) } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                ZStack(alignment: .top) {
+                    Thumbnail(file: file, settings: model.settings(of: file))
+                        .frame(maxWidth: .infinity)
+                        .aspectRatio(16 / 10, contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: 9))
+                    CardBadges(playing: playing, elsewhere: inUse, favourite: model.settings(of: file).favourite)
+                }
+                .overlay(RoundedRectangle(cornerRadius: 9)
+                    .strokeBorder(playing ? Color.accentColor : .white.opacity(hovering ? 0.35 : 0.08), lineWidth: playing ? 2 : 1))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).font(.headline).lineLimit(1)
+                    Text(Library.isPicture(file) ? "Picture" : "Video").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .disabled(model.busy != nil || playing)
+        .help(playing ? "This is your wallpaper" : "Use \(name)")
+        .contextMenu {
+            CardMenu(file: file, model: model)
+            Divider()
+            Button("Remove from MotionWall") { model.actions.removeYours(file) }
+                .disabled(inUse)
+        }
+    }
+}
+
+/// A small picture of a library file: the picture itself, or MotionWall's still of the video.
+private struct Thumbnail: View {
+    let file: URL?
+    /// Its settings, so the picture is made again after an edit.
+    let settings: WallpaperSettings?
+    @State private var image: NSImage?
+    private struct Key: Equatable { let file: URL?; let settings: WallpaperSettings? }
+
+    var body: some View {
         ZStack {
             Color.black
-            if wallpaper != nil, let url, let image = NSImage(contentsOf: url) {
+            if let image {
                 Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+            } else if file != nil {
+                ProgressView().controlSize(.small)
             } else {
                 Image(systemName: "photo").font(.largeTitle).foregroundStyle(.tertiary)
             }
         }
-        .id(wallpaper)
+        .task(id: Key(file: file, settings: settings)) {
+            guard let file else { image = nil; return }
+            guard let source = await DesktopStill.picture(for: file) else { return }
+            image = await Task.detached { () -> NSImage? in
+                let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                               kCGImageSourceCreateThumbnailWithTransform: true,
+                               kCGImageSourceThumbnailMaxPixelSize: 480] as CFDictionary
+                guard let src = CGImageSourceCreateWithURL(source as CFURL, nil),
+                      let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, options) else { return nil }
+                return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+            }.value
+        }
     }
 }
 
@@ -216,11 +448,13 @@ private struct SampleCard: View {
     @State private var hovering = false
 
     var body: some View {
-        let playing = model.wallpaper?.lastPathComponent == sample.fileName
+        let file = Library.samples.appendingPathComponent(sample.fileName)
+        let playing = model.isShownHere(file)
         let isDownloaded = model.downloaded.contains(sample.fileName)
-        Button { model.actions.playSample(sample) } label: {
+        let inUse = model.inUse(file)
+        Button { model.actions.playSample(sample, model.target) } label: {
             VStack(alignment: .leading, spacing: 8) {
-                ZStack(alignment: .topTrailing) {
+                ZStack(alignment: .top) {
                     AsyncImage(url: sample.preview) { image in
                         image.resizable().aspectRatio(contentMode: .fill)
                     } placeholder: {
@@ -229,13 +463,7 @@ private struct SampleCard: View {
                     .frame(maxWidth: .infinity)
                     .aspectRatio(16 / 10, contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: 9))
-                    if playing {
-                        Label("Playing", systemImage: "checkmark.circle.fill")
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 8).padding(.vertical, 4)
-                            .background(.ultraThinMaterial, in: Capsule())
-                            .padding(8)
-                    }
+                    CardBadges(playing: playing, elsewhere: inUse, favourite: isDownloaded && model.settings(of: file).favourite)
                 }
                 .overlay(RoundedRectangle(cornerRadius: 9)
                     .strokeBorder(playing ? Color.accentColor : .white.opacity(hovering ? 0.35 : 0.08), lineWidth: playing ? 2 : 1))
@@ -254,8 +482,10 @@ private struct SampleCard: View {
         .help(playing ? "This is your wallpaper" : isDownloaded ? "Use \(sample.name)" : "Download and use \(sample.name)")
         .contextMenu {
             if isDownloaded {
+                CardMenu(file: file, model: model)
+                Divider()
                 Button("Delete Download") { model.actions.deleteDownload(sample) }
-                    .disabled(playing)
+                    .disabled(inUse)
             }
         }
     }
@@ -275,10 +505,13 @@ struct SettingsPane: View {
                 Toggle("Only on the display with the full-screen app", isOn: $model.pauseOnlyThatDisplay)
                     .disabled(!model.pauseBehindFullScreen)
                     .padding(.leading, 18)
-                Toggle(isOn: $model.smoothLoop) {
-                    Text("Smooth Loop")
-                    Text("Blends the end of the video into its start so it doesn't jump. Turn off for videos that already loop perfectly.")
+            }
+            Section("Battery") {
+                Toggle(isOn: $model.pauseInLowPowerMode) {
+                    Text("Pause in Low Power Mode")
+                    Text("Low Power Mode is in System Settings › Battery.")
                 }
+                Toggle("Pause on battery power", isOn: $model.pauseOnBattery)
             }
             Section("General") {
                 Toggle("Open at login", isOn: Binding(get: { openAtLogin }, set: { on in

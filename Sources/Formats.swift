@@ -16,8 +16,8 @@ enum WallpaperFormats {
         case video(URL)
     }
 
-    /// Checks `source` and returns the file to adopt: the original, or a converted copy in a new
-    /// temporary folder (the caller adopts it, which copies it, then may delete the folder).
+    /// Checks `source` and returns the file to add: the original, or a converted copy in a new
+    /// temporary folder (the caller adds it to the library, which copies it, then may delete the folder).
     static func prepare(_ source: URL) async throws -> Prepared {
         if Library.isPicture(source) {
             guard let image = CGImageSourceCreateWithURL(source as CFURL, nil), CGImageSourceGetCount(image) > 0 else {

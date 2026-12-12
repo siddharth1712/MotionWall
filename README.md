@@ -12,8 +12,11 @@ Any video, behind your desktop icons, on every display and every Space. Free and
 ## What it does
 
 - **Plays your video as the wallpaper**, behind your desktop icons. Clicks still go to the desktop.
-- **Loops smoothly.** MotionWall blends the end of the video into its start, so it doesn't jump when it starts over.
-- **Stays out of the way.** It pauses behind full-screen apps and while the screen is off, and lives in the menu bar, with a Dock icon only while its window is open.
+- **Loops smoothly.** MotionWall blends the end of the video into its start, or plays it forward and then backward, so it doesn't jump when it starts over.
+- **Keeps your wallpapers.** Everything you add stays in MotionWall, so you can switch back with one click, or go to the next one from the menu bar.
+- **Make each one your own:** trim a video to its best part, slow it down or speed it up, darken it, or show all of it instead of filling the screen.
+- **A different wallpaper on each display**, if you like.
+- **Stays out of the way.** It pauses behind full-screen apps, while the screen is off and in Low Power Mode, and lives in the menu bar, with a Dock icon only while its window is open.
 - **Works everywhere on your Mac:** every display, every Space, and while you swipe between Spaces.
 - **Can use your video on the Lock Screen** and screen saver too (optional).
 - **Pictures too:** any picture macOS can open (PNG, JPEG, HEIC, WebP, AVIF, RAW and more). Animated GIFs and animated PNG or WebP files move.
@@ -46,7 +49,21 @@ repository, and you can [build it yourself](#build-it-yourself).
 
 The first time MotionWall opens, it shows its window. Click a sample video to try it, or
 click **Choose Your Own…** and pick a video (such as an `.mp4` or `.mov`) or a picture (such as
-a `.png`, `.jpg`, `.heic`, `.webp` or `.gif`). MotionWall keeps its own copy, so you can move or delete the original.
+a `.png`, `.jpg`, `.heic`, `.webp` or `.gif`). You can also drag files onto the window or onto
+the MotionWall icon in the menu bar. MotionWall keeps its own copy, so you can move or delete the original.
+
+Everything you add stays under **Your wallpapers** in the window. Click one to switch to it.
+Right-click one to:
+
+- **Edit…** it: choose the part of a video that plays, its speed, how it loops, how dark it
+  is, and whether it fills the screen or shows all of it. **Edit…** under the current
+  wallpaper does the same.
+- **Add to Favourites**. With two or more favourites, **Next Wallpaper** goes through just those.
+- **Remove from MotionWall**, to free the space.
+
+**More than one display?** Choose a display from **Show on** at the top of the window, then
+click a wallpaper to give that display its own. Choose **All Displays** to put one wallpaper
+on all of them again.
 
 Videos can be any format macOS plays, such as MP4, MOV, M4V or MPG. macOS can't play WebM or MKV
 files, so convert those to MP4 first.
@@ -56,9 +73,10 @@ After that, click the **MotionWall icon in the menu bar** (a small wavy M):
 | Menu item | What it does |
 | --- | --- |
 | **Pause / Resume** | Stop or restart the video. |
+| **Next Wallpaper** | Switch to your next wallpaper (shown once you have two or more). |
 | **Wallpaper…** | Pick a sample video or choose your own video or picture. |
 | **Widgets…** | Add a clock, the day and date, or text to your desktop, style it, and move it. |
-| **Settings…** | Pausing behind full-screen apps, Smooth Loop, Open at Login and the Lock Screen. |
+| **Settings…** | Pausing behind full-screen apps and to save battery, Open at Login and the Lock Screen. |
 | **Quit MotionWall** | Stops the video. Your desktop keeps a still frame of it. |
 
 All three open the same MotionWall window, with **Wallpaper**, **Widgets** and **Settings** in
@@ -67,7 +85,7 @@ its sidebar. While it's open, MotionWall also shows in the Dock.
 In **Settings**:
 
 - **Pause behind full-screen apps** saves battery while you work in a full-screen app. **Only on the display with the full-screen app** keeps other screens playing.
-- **Smooth Loop** blends the end of the video into its start. Turn it off for videos that already loop perfectly.
+- **Pause in Low Power Mode** (on at first) and **Pause on battery power** (off at first) save battery. Low Power Mode is in System Settings › Battery.
 - **Open at login** starts MotionWall whenever you log in.
 - **Lock Screen** also shows your video on the Lock Screen and screen saver (see below).
 
@@ -126,15 +144,21 @@ after that it switches instantly. To free the space, right-click a downloaded sa
 **Does it use much battery?** Playing 4K video costs some power: on an Apple silicon Mac,
 MotionWall uses roughly 3–8% of one CPU core and about 20–30 MB of memory while playing,
 depending on the video. It pauses behind full-screen apps and while the screen is off.
-With Smooth Loop on, it spends a few seconds preparing the loop the first time you play a
-video (the menu and window show **Preparing Smooth Loop…**), then keeps that version in its folder.
+To save more, turn on **Pause on battery power** in Settings. The first time you play a video,
+MotionWall spends a few seconds preparing its loop (the menu and window show **Preparing the
+loop…**), then keeps that version in its folder.
 
 **The swipe between Spaces shows a still picture for a moment.** That's on purpose: while
 macOS animates the swipe it shows each Space's desktop picture, so MotionWall sets that
 picture to a frame of your video instead of leaving it black.
 
-**My video jumps or flashes when it loops.** Leave **Smooth Loop** on. If the video's first
-and last frames are very different, the blend can still show as a brief softening.
+**My video jumps or flashes when it loops.** Under the current wallpaper, set **Loop** to
+**Blend**, which fades the end into the start, or **Forward and Back**, which plays the video
+backward to its start, so it never jumps. **Restart** is for videos made to loop perfectly.
+Forward and Back looks wrong for some videos, such as rain or walking people, so each video
+keeps its own choice.
+
+**Can I edit the video on my Lock Screen?** Not yet: the Lock Screen plays the original video.
 
 **Can I use a YouTube video?** Download it with a tool you trust (and have the right to use
 it), then choose the file.
