@@ -392,7 +392,7 @@ private struct CardMenu: View {
 }
 
 /// One of your own videos or pictures.
-private struct YourCard: View {
+struct YourCard: View {
     let file: URL
     @ObservedObject var model: AppModel
     @State private var hovering = false
@@ -405,7 +405,6 @@ private struct YourCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 ZStack(alignment: .top) {
                     Thumbnail(file: file, settings: model.settings(of: file))
-                        .frame(maxWidth: .infinity)
                         .aspectRatio(16 / 10, contentMode: .fit)
                         .clipShape(RoundedRectangle(cornerRadius: 9))
                     CardBadges(playing: playing, elsewhere: inUse, favourite: model.settings(of: file).favourite)
@@ -441,8 +440,9 @@ private struct Thumbnail: View {
     private struct Key: Equatable { let file: URL?; let settings: WallpaperSettings? }
 
     var body: some View {
-        ZStack {
-            Color.black
+        // The black box sets the size; the picture fills it as an overlay and is cut to it, so a
+        // picture of another shape can't make the thumbnail wider than the space it was given.
+        Color.black.overlay {
             if let image {
                 Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
             } else if file != nil {
@@ -451,6 +451,7 @@ private struct Thumbnail: View {
                 Image(systemName: "photo").font(.largeTitle).foregroundStyle(.tertiary)
             }
         }
+        .clipped()
         .task(id: Key(file: file, settings: settings)) {
             guard let file else { image = nil; return }
             guard let source = await DesktopStill.picture(for: file) else { return }
@@ -479,14 +480,17 @@ private struct SampleCard: View {
         Button { model.actions.playSample(sample, model.target) } label: {
             VStack(alignment: .leading, spacing: 8) {
                 ZStack(alignment: .top) {
-                    AsyncImage(url: sample.preview) { image in
-                        image.resizable().aspectRatio(contentMode: .fill)
-                    } placeholder: {
-                        Color.black.overlay(ProgressView().controlSize(.small))
-                    }
-                    .frame(maxWidth: .infinity)
-                    .aspectRatio(16 / 10, contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                    // As in Thumbnail: the box sets the size, the preview only fills it.
+                    Color.black
+                        .aspectRatio(16 / 10, contentMode: .fit)
+                        .overlay {
+                            AsyncImage(url: sample.preview) { image in
+                                image.resizable().aspectRatio(contentMode: .fill)
+                            } placeholder: {
+                                ProgressView().controlSize(.small)
+                            }
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 9))
                     CardBadges(playing: playing, elsewhere: inUse, favourite: isDownloaded && model.settings(of: file).favourite)
                 }
                 .overlay(RoundedRectangle(cornerRadius: 9)
