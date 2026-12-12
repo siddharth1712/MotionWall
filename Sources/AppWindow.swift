@@ -75,6 +75,9 @@ final class AppModel: ObservableObject {
     @Published var mainWallpaper: URL?
     /// Shown on every display while it rains or snows, over the others.
     @Published var weatherWallpaper: URL?
+    /// The video MotionWall put on the Lock Screen, if any.
+    @Published var lockScreen: URL?
+    @Published var hasLockScreenBackup = false
     @Published var automatic = AutomaticSettings()
     /// The weather last checked, if weather is on.
     @Published var sky: Sky?
@@ -245,6 +248,7 @@ struct WallpaperPane: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 current
+                lockScreenRow
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .firstTextBaseline) {
                         Text("Your wallpapers").font(.title3.weight(.semibold))
@@ -307,6 +311,38 @@ struct WallpaperPane: View {
         }
     }
 
+    /// The Lock Screen, chosen separately from the home screen above.
+    private var lockScreenRow: some View {
+        HStack(alignment: .center, spacing: 18) {
+            Thumbnail(file: model.lockScreen, settings: model.lockScreen.map(model.settings(of:)))
+                .frame(width: 110, height: 69)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.08)))
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Lock Screen").font(.caption).foregroundStyle(.secondary)
+                Text(model.lockScreen?.deletingPathExtension().lastPathComponent ?? "Not changed by MotionWall")
+                    .font(.headline).lineLimit(1)
+                Text("Chosen separately from your home screen above. A video shows as a still picture of its first frame.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Menu("Choose…") {
+                ForEach(model.collection, id: \.self) { file in
+                    Button(file.deletingPathExtension().lastPathComponent) { model.actions.useOnLockScreen(file) }
+                }
+            }
+            .fixedSize()
+            .disabled(model.collection.isEmpty)
+            if model.hasLockScreenBackup {
+                Button("Undo Old Screen Saver Change…") { model.actions.restoreLockScreen() }
+                    .help("Earlier versions of MotionWall changed the macOS screen saver. This puts it back.")
+                    .disabled(model.busy != nil)
+            }
+        }
+        .padding(14)
+        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 12))
+    }
+
     private var current: some View {
         HStack(alignment: .center, spacing: 18) {
             Thumbnail(file: model.wallpaper, settings: model.wallpaper.map(model.settings(of:)))
@@ -323,7 +359,7 @@ struct WallpaperPane: View {
                     .help("Choose a display to give it a wallpaper of its own")
                 }
                 if let name = model.wallpaperName {
-                    Text(model.isVideo ? "Playing" : "Picture").font(.caption).foregroundStyle(.secondary)
+                    Text(model.isVideo ? "Home screen · Playing" : "Home screen · Picture").font(.caption).foregroundStyle(.secondary)
                     Text(name).font(.title2.weight(.semibold)).lineLimit(1)
                 } else {
                     Text("Welcome to MotionWall").font(.title2.weight(.semibold))
@@ -412,10 +448,7 @@ private struct CardMenu: View {
         Button("Edit…") { model.editing = .init(file: file) }
         let favourite = model.settings(of: file).favourite
         Button(favourite ? "Remove from Favourites" : "Add to Favourites") { model.update(file) { $0.favourite.toggle() } }
-        if !Library.isPicture(file) {
-            Button("Use on Lock Screen…") { model.actions.useOnLockScreen(file) }
-                .disabled(model.busy != nil)
-        }
+        Button("Use as Lock Screen") { model.actions.useOnLockScreen(file) }
         if model.displays.count > 1 {
             Menu("Use On") {
                 Button("All Displays") { model.actions.use(file, nil) }
@@ -579,7 +612,6 @@ struct SettingsPane: View {
         }
     }
     @State private var openAtLogin = SMAppService.mainApp.status == .enabled
-    @State private var hasLockScreenBackup = LockScreenInstaller.real().hasBackup
 
     var body: some View {
         Form {
@@ -660,23 +692,6 @@ struct SettingsPane: View {
                     openAtLogin = SMAppService.mainApp.status == .enabled
                 }))
             }
-            Section {
-                LabeledContent("Use the current video on the Lock Screen and screen saver") {
-                    Button("Use on Lock Screen…") { model.actions.useOnLockScreen(nil) }
-                        .disabled(!model.isVideo || model.busy != nil)
-                }
-                LabeledContent("Put back the Lock Screen you had before") {
-                    Button("Restore…") {
-                        model.actions.restoreLockScreen()
-                        hasLockScreenBackup = LockScreenInstaller.real().hasBackup
-                    }
-                    .disabled(!hasLockScreenBackup || model.busy != nil)
-                }
-            } header: {
-                Text("Lock Screen")
-            } footer: {
-                if !model.isVideo { Text("Available when your wallpaper is a video.").foregroundStyle(.secondary) }
-            }
             Section("About") {
                 LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–")
                 HStack {
@@ -690,7 +705,6 @@ struct SettingsPane: View {
         .formStyle(.grouped)
         .onAppear {
             openAtLogin = SMAppService.mainApp.status == .enabled
-            hasLockScreenBackup = LockScreenInstaller.real().hasBackup
         }
     }
 }

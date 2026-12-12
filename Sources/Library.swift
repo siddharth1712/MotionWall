@@ -69,6 +69,12 @@ enum Library {
     }
 
     /// The file a key names, if it's still there.
+    /// The video MotionWall last put on the Lock Screen (a library key), if it's still there.
+    static var lockScreenKey: String? {
+        get { UserDefaults.standard.string(forKey: "lockScreenVideo") }
+        set { UserDefaults.standard.set(newValue, forKey: "lockScreenVideo") }
+    }
+
     static func file(forKey key: String?) -> URL? {
         guard let key, !key.isEmpty else { return nil }
         let url = key.hasPrefix("/") ? URL(fileURLWithPath: key) : folder.appendingPathComponent(key)

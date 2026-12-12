@@ -1,7 +1,7 @@
 # How MotionWall works
 
 MotionWall uses only public AppKit and AVFoundation APIs for the desktop, and
-macOS's own wallpaper files for the optional Lock Screen feature.
+macOS's own wallpaper files only to undo the old screen saver change.
 
 ## The desktop video
 
@@ -101,8 +101,7 @@ linear light, or through the brighter of the two frames, measured worse.
   reconnecting. Other displays show the wallpaper for all displays. Choosing a
   wallpaper for **All Displays** clears the displays' own. Loop files are rendered
   for the largest display, so moving a wallpaper between displays needs no new
-  render. The Lock Screen uses the wallpaper of the display with the menu bar,
-  and plays the original video without your edits.
+  render. The Lock Screen has its own choice (see below).
 - **Adding files.** **Choose Your Own…**, **Add…**, dropping files on the window and
   dropping them on the menu bar icon all go through one path: each file is
   prepared (see Pictures) and added, and the first becomes the wallpaper.
@@ -266,40 +265,31 @@ player or window runs, so a picture costs nothing while it's shown.
 
 ## The Lock Screen
 
-`Sources/LockScreen.swift`
+`Sources/main.swift` (`showLockPicture`), `Sources/Player.swift` (`DesktopStill`)
 
-macOS doesn't let apps draw on the Lock Screen, but its own aerial wallpapers
-play there. These files are undocumented and may change in any macOS release.
+macOS draws the Lock Screen from the desktop picture and doesn't let apps draw on it. Setting
+the Idle (screen saver) slot of its wallpaper store to a video, as versions 1.7.1 to 1.9.2 did,
+doesn't change the Lock Screen: it follows the desktop picture. So MotionWall keeps your Lock
+Screen choice (`lockScreenVideo` in UserDefaults, a library key) and, when macOS posts
+`com.apple.screenIsLocked` or the screens sleep, sets that wallpaper's still (the first frame
+that plays, darkened as set) as the desktop picture with `NSWorkspace.setDesktopImageURL` on
+every display. `com.apple.screenIsUnlocked`, or waking to an unlocked session
+(`CGSSessionScreenIsLocked`), puts the home pictures back. While the Lock Screen picture is in,
+`DesktopStill.applyToScreens` does nothing, so a Space or display change can't undo it. It uses
+public API only and needs MotionWall running.
 
-1. **Convert** the first 60 seconds to HEVC 4K, video only
-   (`AVAssetExportPresetHEVC3840x2160`): the format of Apple's aerials.
-2. **Loop to an hour without re-encoding.** An `AVMutableMovie` holds one copy
-   of the samples and many edit-list segments pointing back at them, so a 15 s
-   clip becomes a 3,600 s movie of about the same size.
-3. **Install** it as
-   `~/Library/Application Support/com.apple.wallpaper/aerials/videos/<id>.mov`
-   with a thumbnail in `aerials/thumbnails/`.
-4. **Add it to the catalogue** `aerials/manifest/entries.json`: a "MotionWall"
-   category and subcategory, and an asset with the same keys Apple's own
-   entries use (`url-4K-SDR-240FPS`, `previewImage`, `localizedNameKey`, …).
-5. **Select it** in `com.apple.wallpaper/Store/Index.plist`: under
-   `AllSpacesAndDisplays` and `SystemDefault`, the `Desktop` and `Idle` slots
-   (`Idle` is the Lock Screen and screen saver) get a choice with provider
-   `com.apple.wallpaper.choice.aerials` and configuration `{assetID: <id>}`.
-6. **Restart** `WallpaperAerialsExtension` and `WallpaperAgent`, which macOS
-   relaunches with the new catalogue and selection.
-
-Before the first change, MotionWall copies `Index.plist` and `entries.json` to
-`~/Library/Application Support/MotionWall/LockScreen/original-backup/`.
-Restoring puts `Index.plist` back, removes only MotionWall's own catalogue
-entries (keeping any later Apple updates), and deletes its video and thumbnail.
+`Sources/LockScreen.swift` only undoes the old screen saver change. Before that first change,
+MotionWall copied `Index.plist` and `entries.json` to
+`~/Library/Application Support/MotionWall/LockScreen/original-backup/`. Restoring puts
+`Index.plist` back, removes only MotionWall's own catalogue entries, and deletes its video and
+thumbnail.
 
 ## Security
 
 - **Signing.** Ad-hoc signed with the hardened runtime (`codesign --options runtime`), so macOS
   won't load unsigned code into it and ignores `DYLD_*` variables. It isn't notarized, which
   needs a paid Apple Developer ID; that's why the first launch asks you to approve it.
-- **No sandbox, no admin rights.** The Lock Screen feature edits macOS's wallpaper store in your
+- **No sandbox, no admin rights.** Undoing the old screen saver change edits macOS's wallpaper store in your
   Library, which the App Sandbox doesn't allow. Nothing runs as administrator.
 - **Network.** HTTPS only, to GitHub and jsDelivr, for the sample list, previews and videos.
   Each download is checked against its size and SHA-256 before it's used. Also to

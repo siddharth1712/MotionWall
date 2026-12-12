@@ -19,7 +19,7 @@ Any video, behind your desktop icons, on every display and every Space. Free and
 - **Changes by itself, if you want:** shuffle your wallpapers every so often, switch with Light and Dark Mode, show a rainy wallpaper while it rains, or change it with your Focus.
 - **Stays out of the way.** It pauses behind full-screen apps, while the screen is off, in Low Power Mode and while apps you choose (a game, say) are in front, and lives in the menu bar, with a Dock icon only while its window is open.
 - **Works everywhere on your Mac:** every display, every Space, and while you swipe between Spaces.
-- **Can use your video on the Lock Screen** and screen saver too (optional).
+- **Has a Lock Screen of its own**, chosen separately from your home screen.
 - **Pictures too:** any picture macOS can open (PNG, JPEG, HEIC, WebP, AVIF, RAW and more). Animated GIFs and animated PNG or WebP files move.
 - **Sample videos** to try with one click. Each downloads once, then switches instantly.
 - **Desktop widgets:** a clock, the day and date, a countdown, your battery, a new line of your own words each day, or any text, in any font, right on your desktop.
@@ -78,7 +78,7 @@ After that, click the **MotionWall icon in the menu bar** (a small wavy M):
 | **Next Wallpaper** | Switch to your next wallpaper (shown once you have two or more). |
 | **Wallpaper…** | Pick a sample video or choose your own video or picture. |
 | **Widgets…** | Add a clock, the day and date, or text to your desktop, style it, and move it. |
-| **Settings…** | Pausing behind full-screen apps and to save battery, Open at Login and the Lock Screen. |
+| **Settings…** | Pausing behind full-screen apps and to save battery, Open at Login. |
 | **Quit MotionWall** | Stops the video. Your desktop keeps a still frame of it. |
 
 All three open the same MotionWall window, with **Wallpaper**, **Widgets** and **Settings** in
@@ -92,7 +92,7 @@ In **Settings**:
 - **Keyboard shortcuts** for Next Wallpaper, Pause or Resume and Shuffle Now, which work from any app. Click a box and press the keys, including Command, Control or Option. If another app already uses the keys, MotionWall says so and keeps the old setting. They need no extra permission.
 - **Check for updates** asks GitHub once a day whether a newer version is out, and tells you. **Check Now** asks straight away.
 - **Open at login** starts MotionWall whenever you log in.
-- **Lock Screen** also shows your video on the Lock Screen and screen saver (see below).
+- **Lock Screen** is chosen separately from your home screen (see below).
 
 **Good videos for a wallpaper:** 4K or 1080p, 10–60 seconds, without hard cuts.
 Slow, ambient footage looks best. Use videos you have the right to use.
@@ -137,24 +137,23 @@ keeps its own copy, so the font works even if it isn't installed on your Mac.
 Widgets sit above the video and below your desktop icons, and clicks pass straight through
 them. They appear on your main display (the one with the menu bar).
 
-## Lock Screen (optional)
+## Lock Screen
 
-macOS doesn't let apps draw on the Lock Screen. Instead, right-click a video in
-**Wallpaper…** and choose **Use on Lock Screen…** (or use **Settings › Lock Screen**, which
-takes your current video). It adds the video to macOS's own list of moving
-wallpapers and selects it, so macOS plays it on the Lock Screen and screen saver
-itself, even when MotionWall isn't running. It takes a minute or two.
+macOS draws the Lock Screen from the desktop picture, and doesn't let apps animate it. So the top of
+**Wallpaper…** has two choices side by side: your **home screen** (what plays on your desktop) and
+your **Lock Screen**. Click **Choose…** next to Lock Screen, or right-click any wallpaper and choose
+**Use as Lock Screen**. A video shows on the Lock Screen as a still picture of its first frame.
 
-Good to know:
+How it works: while your Mac is locked or its screens are asleep, MotionWall swaps your Lock Screen
+choice in as the desktop picture, then puts your home picture back when you unlock. MotionWall has
+to be running. To check it, lock your Mac with **Control-Command-Q**.
 
-- It changes macOS wallpaper settings that Apple doesn't document. A macOS update can undo it; if that happens, just choose it again.
-- MotionWall saves your settings the first time. **Settings › Lock Screen › Restore…** puts them back.
-- The video appears in **System Settings › Wallpaper** under **MotionWall**.
-- To check it, lock your Mac with **Control-Command-Q**.
+Versions 1.7.1 to 1.9.2 changed the macOS screen saver instead. If you used that, click
+**Undo Old Screen Saver Change…** next to the Lock Screen to put it back.
 
 ## Uninstall
 
-1. If you used the Lock Screen option, click **Settings › Lock Screen › Restore…** first.
+1. If you used the old Lock Screen option (1.7.1 to 1.9.2), click **Undo Old Screen Saver Change…** in Wallpaper… first.
 2. Turn off **Settings › Open at login**, then choose **Quit MotionWall**.
 3. Drag **MotionWall** from Applications to the Bin.
 4. To remove its copy of your video, downloaded samples, prepared loops, your widgets and added fonts, delete the folder
@@ -186,12 +185,10 @@ backward to its start, so it never jumps. **Restart** is for videos made to loop
 Forward and Back looks wrong for some videos, such as rain or walking people, so each video
 keeps its own choice.
 
-**Can the Lock Screen have a different video from my desktop?** Yes. Right-click any video in
-**Wallpaper…** and choose **Use on Lock Screen…**. Your desktop keeps its own wallpaper, and
-shuffle and the other Automatic rules only change the desktop. The Lock Screen needs a video,
-not a picture.
-
-**Can I edit the video on my Lock Screen?** Not yet: the Lock Screen plays the original video.
+**Can the Lock Screen be different from my desktop?** Yes. At the top of **Wallpaper…**, click
+**Choose…** next to Lock Screen, or right-click any wallpaper and choose **Use as Lock Screen**.
+Your desktop keeps its own wallpaper, and shuffle and the other Automatic rules only change the
+desktop. A video shows on the Lock Screen as a still of its first frame.
 
 **Can I use a YouTube video?** Download it with a tool you trust (and have the right to use
 it), then choose the file.
@@ -224,7 +221,7 @@ The build script makes `build/MotionWall.app` (Apple silicon and Intel) and, in
 
 ## Status
 
-Version 1.9.2. Tested on macOS 26 on Apple silicon. The Intel build compiles but hasn't
+Version 1.9.3. Tested on macOS 26 on Apple silicon. The Intel build compiles but hasn't
 been tested on an Intel Mac yet; reports are welcome in
 [Issues](https://github.com/siddharth1712/MotionWall/issues).
 

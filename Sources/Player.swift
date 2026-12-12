@@ -295,7 +295,11 @@ enum DesktopStill {
 
     /// Gives every display the desktop picture of its wallpaper. A display's macOS desktop
     /// picture shows in the menu bar and while you swipe between Spaces, so it matches.
+    /// True while the Lock Screen's picture stands in as the desktop picture.
+    @MainActor static var holdingLockPicture = false
+
     @MainActor static func applyToScreens() async {
+        guard !holdingLockPicture else { return }
         for screen in NSScreen.screens {
             guard let file = Library.wallpaper(for: screen), let picture = await picture(for: file) else { continue }
             set(picture, on: screen, fit: Library.settings(for: file).fit)

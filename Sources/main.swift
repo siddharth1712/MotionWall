@@ -79,6 +79,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for (name, paused) in [(NSWorkspace.screensDidSleepNotification, true), (NSWorkspace.screensDidWakeNotification, false)] {
             ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 self?.screensAsleep = paused; self?.updatePause()
+                if paused { self?.showLockPicture(true) }
+                else {
+                    // Waking to the Lock Screen keeps its picture until you unlock; waking without one doesn't.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                        if let self, !self.sessionLocked { self.showLockPicture(false) }
+                    }
+                }
             }
         }
         // While the Mac is locked the Lock Screen owns every display; macOS leaves other apps'
@@ -86,7 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let locks = DistributedNotificationCenter.default()
         for (name, locked) in [("com.apple.screenIsLocked", true), ("com.apple.screenIsUnlocked", false)] {
             locks.addObserver(forName: NSNotification.Name(name), object: nil, queue: .main) { [weak self] _ in
-                self?.screenLocked = locked; self?.updateLock(); self?.updatePause()
+                self?.screenLocked = locked; self?.updateLock(); self?.updatePause(); self?.showLockPicture(locked)
             }
         }
         // Battery saver: Low Power Mode and the power source.
@@ -453,6 +460,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let m = AppModel.shared
             m.mainWallpaper = Library.currentWallpaper
             m.weatherWallpaper = Library.weatherWallpaper
+            m.lockScreen = Library.file(forKey: Library.lockScreenKey)
+            m.hasLockScreenBackup = LockScreenInstaller.real().hasBackup
             m.automatic = AutomaticSettings.saved
             m.sky = automatic?.sky
             m.weatherProblem = automatic?.weatherProblem
@@ -596,40 +605,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// Chooses the wallpaper the Lock Screen shows. macOS draws the Lock Screen from the desktop
+    /// picture, so MotionWall swaps this one in while the Mac is locked (or its screens sleep)
+    /// and puts the home picture back afterwards. A video shows as a still of its first frame.
     private func useOnLockScreen(_ chosen: URL?) {
-        guard let video = chosen ?? lockScreenVideo else { return }
-        let name = video.deletingPathExtension().lastPathComponent
-        guard confirm("Use “\(name)” on the Lock Screen?",
-                      """
-                      MotionWall adds this video to macOS's wallpaper list and selects it for the Lock Screen \
-                      and screen saver. macOS plays it there itself, even when MotionWall isn't running.
+        guard let file = chosen ?? lockScreenVideo else { return }
+        Library.lockScreenKey = Library.key(for: file)
+        syncModel()
+    }
 
-                      This takes a minute or two. It changes macOS wallpaper settings that Apple doesn't \
-                      document, so a macOS update could undo it. MotionWall saves your current settings first, \
-                      so you can restore it at any time in Settings › Lock Screen.
-                      """, button: "Use on Lock Screen") else { return }
+    /// Whether the session is locked right now.
+    private var sessionLocked: Bool {
+        (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool ?? false
+    }
+
+    /// Puts the Lock Screen wallpaper in as the desktop picture, or the home pictures back.
+    private func showLockPicture(_ on: Bool) {
         Task { @MainActor in
-            defer { setBusy(nil) }
-            do {
-                try await LockScreenInstaller.real().install(video: video) { step in
-                    Task { @MainActor in self.setBusy("Lock Screen: \(step)") }
-                }
-                await DesktopStill.applyToScreens()    // the desktop keeps showing MotionWall's stills
-                alert("Done", "Lock your Mac (Control-Command-Q) to see “\(name)” on the Lock Screen.")
-            } catch {
-                alert("MotionWall couldn't set the Lock Screen", "\(error)")
+            DesktopStill.holdingLockPicture = false
+            if on, let file = Library.file(forKey: Library.lockScreenKey), let picture = await DesktopStill.picture(for: file) {
+                for screen in NSScreen.screens { DesktopStill.set(picture, on: screen, fit: Library.settings(for: file).fit) }
+                DesktopStill.holdingLockPicture = true
+            } else if !on {
+                await DesktopStill.applyToScreens()
             }
         }
     }
 
     private func restoreLockScreen() {
         guard confirm("Restore your original Lock Screen?",
-                      "This puts back the wallpaper settings MotionWall saved before it first changed the Lock Screen, and removes MotionWall's video from macOS's wallpaper list.",
+                      "An earlier MotionWall changed the screen saver settings in macOS. This puts back the ones it saved first and removes its video from macOS's wallpaper list. Your Lock Screen choice here is kept.",
                       button: "Restore") else { return }
         do {
             try LockScreenInstaller.real().restore()
+            syncModel()
             Task { @MainActor in await DesktopStill.applyToScreens() }
-            alert("Restored", "Your original Lock Screen is back.")
+            alert("Restored", "Your original screen saver settings are back.")
         } catch {
             alert("MotionWall couldn't restore the Lock Screen", "\(error)")
         }
