@@ -47,7 +47,8 @@ final class AppModel: ObservableObject {
         var next: () -> Void = {}
         var shuffle: () -> Void = {}
         var playbackSettingsChanged: () -> Void = {}
-        var useOnLockScreen: () -> Void = {}
+        /// nil means the wallpaper of the display with the menu bar.
+        var useOnLockScreen: (URL?) -> Void = { _ in }
         var restoreLockScreen: () -> Void = {}
         var setOpenAtLogin: (Bool) -> Void = { _ in }
     }
@@ -381,6 +382,10 @@ private struct CardMenu: View {
         Button("Edit…") { model.editing = .init(file: file) }
         let favourite = model.settings(of: file).favourite
         Button(favourite ? "Remove from Favourites" : "Add to Favourites") { model.update(file) { $0.favourite.toggle() } }
+        if !Library.isPicture(file) {
+            Button("Use on Lock Screen…") { model.actions.useOnLockScreen(file) }
+                .disabled(model.busy != nil)
+        }
         if model.displays.count > 1 {
             Menu("Use On") {
                 Button("All Displays") { model.actions.use(file, nil) }
@@ -549,7 +554,7 @@ struct SettingsPane: View {
             }
             Section {
                 LabeledContent("Use the current video on the Lock Screen and screen saver") {
-                    Button("Use on Lock Screen…") { model.actions.useOnLockScreen() }
+                    Button("Use on Lock Screen…") { model.actions.useOnLockScreen(nil) }
                         .disabled(!model.isVideo || model.busy != nil)
                 }
                 LabeledContent("Put back the Lock Screen you had before") {

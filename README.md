@@ -132,8 +132,9 @@ them. They appear on your main display (the one with the menu bar).
 
 ## Lock Screen (optional)
 
-macOS doesn't let apps draw on the Lock Screen. Instead, **Settings › Lock Screen ›
-Use on Lock Screen…** adds your video to macOS's own list of moving
+macOS doesn't let apps draw on the Lock Screen. Instead, right-click a video in
+**Wallpaper…** and choose **Use on Lock Screen…** (or use **Settings › Lock Screen**, which
+takes your current video). It adds the video to macOS's own list of moving
 wallpapers and selects it, so macOS plays it on the Lock Screen and screen saver
 itself, even when MotionWall isn't running. It takes a minute or two.
 
@@ -177,6 +178,11 @@ picture to a frame of your video instead of leaving it black.
 backward to its start, so it never jumps. **Restart** is for videos made to loop perfectly.
 Forward and Back looks wrong for some videos, such as rain or walking people, so each video
 keeps its own choice.
+
+**Can the Lock Screen have a different video from my desktop?** Yes. Right-click any video in
+**Wallpaper…** and choose **Use on Lock Screen…**. Your desktop keeps its own wallpaper, and
+shuffle and the other Automatic rules only change the desktop. The Lock Screen needs a video,
+not a picture.
 
 **Can I edit the video on my Lock Screen?** Not yet: the Lock Screen plays the original video.
 

@@ -362,7 +362,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 next: { [weak self] in self?.nextWallpaper() },
                 shuffle: { [weak self] in MainActor.assumeIsolated { self?.automatic.shuffle() } },
                 playbackSettingsChanged: { [weak self] in self?.updatePause() },
-                useOnLockScreen: { [weak self] in self?.useOnLockScreen() },
+                useOnLockScreen: { [weak self] in self?.useOnLockScreen($0) },
                 restoreLockScreen: { [weak self] in self?.restoreLockScreen() },
                 setOpenAtLogin: { [weak self] on in
                     if on != (SMAppService.mainApp.status == .enabled) { self?.toggleLogin() }
@@ -516,8 +516,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func useOnLockScreen() {
-        guard let video = lockScreenVideo else { return }
+    private func useOnLockScreen(_ chosen: URL?) {
+        guard let video = chosen ?? lockScreenVideo else { return }
         let name = video.deletingPathExtension().lastPathComponent
         guard confirm("Use “\(name)” on the Lock Screen?",
                       """
