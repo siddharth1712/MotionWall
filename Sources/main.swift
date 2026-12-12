@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var checkTimer: Timer?
     private var userPaused = false
+    private var hotKeys: HotKeys!
     /// Shown greyed out at the top of the menu while something slow runs.
     private var busyMessage: String?
     private var activity: NSObjectProtocol?
@@ -96,6 +97,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             automatic.changed = { [weak self] in self?.userPaused = false; self?.showWallpapers() }
             automatic.statusChanged = { [weak self] in self?.syncModel() }
             automatic.start()
+            hotKeys = HotKeys()
+            hotKeys.pressed = { [weak self] action in
+                guard let self else { return }
+                switch action {
+                case .next: self.nextWallpaper()
+                case .pause: self.togglePause()
+                case .shuffle: self.automatic.shuffle()
+                }
+            }
+            // A shortcut another app took since last time isn't shown as working.
+            let refused = hotKeys.start()
+            if !refused.isEmpty { NSLog("MotionWall: shortcuts macOS refused: \(refused.keys.map(\.rawValue))") }
         }
     }
 
@@ -255,7 +268,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let battery = savingBattery
         for w in windows {
             let behindFullScreen = Library.pauseOnlyThatDisplay ? covered.contains(w.displayID) : !covered.isEmpty
-            w.setPaused(userPaused || screensAsleep || battery || behindFullScreen)
+            w.setPaused(userPaused || screensAsleep || battery || behindFullScreen || pausingApp != nil)
+        }
+        if pausingApp != lastPausingApp {
+            lastPausingApp = pausingApp
+            syncModel()
         }
         updateIcon()
         if battery != lastSavingBattery {
@@ -270,6 +287,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         (Library.pauseInLowPowerMode && ProcessInfo.processInfo.isLowPowerModeEnabled)
             || (Library.pauseOnBattery && power.onBattery)
     }
+    /// The app in front that you chose to pause the wallpaper for, if there is one.
+    private var pausingApp: String? {
+        guard let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier else { return nil }
+        return Library.pauseApps.first { $0.id == front }?.name
+    }
+    private var lastPausingApp: String?
     private let power = PowerSource()
     private var lastSavingBattery = false
 
@@ -301,6 +324,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if let busyMessage { menu.addItem(disabled(busyMessage)) }
         else if !renders.isEmpty { menu.addItem(disabled("Preparing the loop…")) }
+        else if !showing.isEmpty, !userPaused, let app = pausingApp { menu.addItem(disabled("Paused while \(app) is in front")) }
         else if !showing.isEmpty, savingBattery, !userPaused { menu.addItem(disabled("Paused to save battery")) }
         if !showing.isEmpty {
             menu.addItem(item(userPaused ? "Resume" : "Pause", #selector(togglePause), key: "p"))
@@ -362,6 +386,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 next: { [weak self] in self?.nextWallpaper() },
                 shuffle: { [weak self] in MainActor.assumeIsolated { self?.automatic.shuffle() } },
                 playbackSettingsChanged: { [weak self] in self?.updatePause() },
+                setShortcuts: { [weak self] combos in MainActor.assumeIsolated { self?.hotKeys.set(combos) ?? [:] } },
                 useOnLockScreen: { [weak self] in self?.useOnLockScreen($0) },
                 restoreLockScreen: { [weak self] in self?.restoreLockScreen() },
                 setOpenAtLogin: { [weak self] on in
@@ -391,6 +416,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             m.settings = Dictionary((Library.collection + Library.setWallpapers).map { ($0.standardizedFileURL, Library.settings(for: $0)) },
                                     uniquingKeysWith: { a, _ in a })
             m.savingBattery = savingBattery
+            m.pausedByApp = pausingApp
         }
     }
 

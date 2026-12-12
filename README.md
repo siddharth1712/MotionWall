@@ -17,7 +17,7 @@ Any video, behind your desktop icons, on every display and every Space. Free and
 - **Make each one your own:** trim a video to its best part, slow it down or speed it up, darken it, or show all of it instead of filling the screen.
 - **A different wallpaper on each display**, if you like.
 - **Changes by itself, if you want:** shuffle your wallpapers every so often, switch with Light and Dark Mode, show a rainy wallpaper while it rains, or change it with your Focus.
-- **Stays out of the way.** It pauses behind full-screen apps, while the screen is off and in Low Power Mode, and lives in the menu bar, with a Dock icon only while its window is open.
+- **Stays out of the way.** It pauses behind full-screen apps, while the screen is off, in Low Power Mode and while apps you choose (a game, say) are in front, and lives in the menu bar, with a Dock icon only while its window is open.
 - **Works everywhere on your Mac:** every display, every Space, and while you swipe between Spaces.
 - **Can use your video on the Lock Screen** and screen saver too (optional).
 - **Pictures too:** any picture macOS can open (PNG, JPEG, HEIC, WebP, AVIF, RAW and more). Animated GIFs and animated PNG or WebP files move.
@@ -87,6 +87,8 @@ In **Settings**:
 
 - **Pause behind full-screen apps** saves battery while you work in a full-screen app. **Only on the display with the full-screen app** keeps other screens playing.
 - **Pause in Low Power Mode** (on at first) and **Pause on battery power** (off at first) save battery. Low Power Mode is in System Settings › Battery.
+- **Pause for these apps** pauses the wallpaper while an app you add (a game or a video editor) is the one in front. It plays again when you switch away.
+- **Keyboard shortcuts** for Next Wallpaper, Pause or Resume and Shuffle Now, which work from any app. Click a box and press the keys, including Command, Control or Option. If another app already uses the keys, MotionWall says so and keeps the old setting. They need no extra permission.
 - **Open at login** starts MotionWall whenever you log in.
 - **Lock Screen** also shows your video on the Lock Screen and screen saver (see below).
 

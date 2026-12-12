@@ -191,6 +191,23 @@ player or window runs, so a picture costs nothing while it's shown.
   switch between wallpapers you already have (`use?name=` matches a file name, any capitals),
   so a link from any app or web page can't add, remove or download anything.
 
+## Keyboard shortcuts and pausing for apps
+
+`Sources/Controls.swift`
+
+- **Shortcuts** use Carbon's `RegisterEventHotKey`. macOS delivers only the exact registered keys,
+  so MotionWall needs no Accessibility or Input Monitoring permission and can't see other keys.
+  A shortcut needs Command, Control or Option, so it can't take over a plain key. `HotKeys` owns
+  the registrations: it registers every saved shortcut at launch, and when you set one it saves
+  it only if macOS accepted it, so the window never shows a shortcut that doesn't work. Two
+  actions can't share keys. They're saved as key code, modifiers and the label shown.
+- **Pause for apps.** `Library.pauseApps` holds each app's bundle identifier and name. The
+  once-a-second pause check (and every app activation) pauses all displays while the frontmost
+  application is in the list; the menu says which app is pausing it.
+- **Shortcuts app.** Apple's Shortcuts actions would need App Intents, which this project's
+  `swiftc` build can't produce (it needs Xcode's metadata tools), so the `motionwall://` links
+  described above are how Shortcuts controls MotionWall.
+
 ## Sample videos
 
 `Sources/Samples.swift`

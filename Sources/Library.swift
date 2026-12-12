@@ -42,6 +42,11 @@ enum Library {
         get { defaults.object(forKey: "pauseOnBattery") as? Bool ?? false }
         set { defaults.set(newValue, forKey: "pauseOnBattery") }
     }
+    /// Apps that pause the wallpaper while they're the app in front (a game, a video editor).
+    static var pauseApps: [PausingApp] {
+        get { defaults.data(forKey: "pauseApps").flatMap { try? JSONDecoder().decode([PausingApp].self, from: $0) } ?? [] }
+        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "pauseApps") }
+    }
     static var pauseInLowPowerMode: Bool {
         get { defaults.object(forKey: "pauseInLowPowerMode") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "pauseInLowPowerMode") }

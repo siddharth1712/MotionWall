@@ -47,6 +47,8 @@ final class AppModel: ObservableObject {
         var next: () -> Void = {}
         var shuffle: () -> Void = {}
         var playbackSettingsChanged: () -> Void = {}
+        /// Saves and registers the shortcuts; returns a reason for each one that can't be used.
+        var setShortcuts: ([ShortcutAction: KeyCombo]) -> [ShortcutAction: String] = { _ in [:] }
         /// nil means the wallpaper of the display with the menu bar.
         var useOnLockScreen: (URL?) -> Void = { _ in }
         var restoreLockScreen: () -> Void = {}
@@ -105,6 +107,23 @@ final class AppModel: ObservableObject {
     @Published var pauseOnBattery = Library.pauseOnBattery {
         didSet { Library.pauseOnBattery = pauseOnBattery; actions.playbackSettingsChanged() }
     }
+    @Published var shortcuts = HotKeys.saved
+    @Published var shortcutProblems: [ShortcutAction: String] = [:]
+    @Published var pauseApps = Library.pauseApps {
+        didSet { Library.pauseApps = pauseApps; actions.playbackSettingsChanged() }
+    }
+    /// The app in the pause list that's pausing the wallpaper now, if any.
+    @Published var pausedByApp: String?
+
+    func setShortcut(_ action: ShortcutAction, _ combo: KeyCombo?) {
+        var all = shortcuts
+        all[action] = combo
+        shortcutProblems = actions.setShortcuts(all)
+        shortcuts = HotKeys.saved
+        // Keep what you typed visible next to its problem, so it's clear what was refused.
+        for (a, _) in shortcutProblems { shortcuts[a] = all[a] }
+    }
+
     @Published var pauseInLowPowerMode = Library.pauseInLowPowerMode {
         didSet { Library.pauseInLowPowerMode = pauseInLowPowerMode; actions.playbackSettingsChanged() }
     }
@@ -528,6 +547,26 @@ private struct SampleCard: View {
 
 struct SettingsPane: View {
     @ObservedObject var model: AppModel
+
+    /// Lets you choose an app, and keeps its name and bundle identifier.
+    private func addPausingApp() {
+        let panel = NSOpenPanel()
+        panel.title = "Choose an app"
+        panel.message = "The wallpaper will pause while this app is in front."
+        panel.prompt = "Add"
+        panel.allowedContentTypes = [.application]
+        panel.allowsMultipleSelection = true
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        guard panel.runModal() == .OK else { return }
+        for url in panel.urls {
+            guard let bundle = Bundle(url: url), let id = bundle.bundleIdentifier,
+                  !model.pauseApps.contains(where: { $0.id == id }) else { continue }
+            let name = (bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+                ?? (bundle.object(forInfoDictionaryKey: "CFBundleName") as? String)
+                ?? url.deletingPathExtension().lastPathComponent
+            model.pauseApps.append(PausingApp(id: id, name: name))
+        }
+    }
     @State private var openAtLogin = SMAppService.mainApp.status == .enabled
     @State private var hasLockScreenBackup = LockScreenInstaller.real().hasBackup
 
@@ -538,6 +577,43 @@ struct SettingsPane: View {
                 Toggle("Only on the display with the full-screen app", isOn: $model.pauseOnlyThatDisplay)
                     .disabled(!model.pauseBehindFullScreen)
                     .padding(.leading, 18)
+            }
+            Section {
+                ForEach(model.pauseApps) { app in
+                    LabeledContent(app.name) {
+                        Button("Remove") { model.pauseApps.removeAll { $0.id == app.id } }
+                    }
+                }
+                HStack {
+                    Spacer()
+                    Button("Add an App…") { addPausingApp() }
+                }
+            } header: {
+                Text("Pause for these apps")
+            } footer: {
+                Text(model.pausedByApp.map { "Paused now because \($0) is in front." }
+                     ?? "The wallpaper pauses while one of these apps is the one in front, for a game or a video editor that needs all your Mac's power. It plays again when you switch away.")
+                    .foregroundStyle(.secondary)
+            }
+            Section {
+                ForEach(ShortcutAction.allCases) { action in
+                    VStack(alignment: .trailing, spacing: 2) {
+                        HStack {
+                            Text(action.title)
+                            Spacer()
+                            ShortcutField(combo: model.shortcuts[action]) { model.setShortcut(action, $0) }
+                                .frame(width: 150, height: 24)
+                        }
+                        if let problem = model.shortcutProblems[action] {
+                            Text(problem).font(.callout).foregroundStyle(.red)
+                        }
+                    }
+                }
+            } header: {
+                Text("Keyboard shortcuts")
+            } footer: {
+                Text("Work from any app. Click a box and press the keys, including Command, Control or Option. Press Delete to clear one, or Escape to cancel.")
+                    .foregroundStyle(.secondary)
             }
             Section("Battery") {
                 Toggle(isOn: $model.pauseInLowPowerMode) {
