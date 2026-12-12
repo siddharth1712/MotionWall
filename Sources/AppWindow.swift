@@ -7,11 +7,12 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum AppSection: String, CaseIterable, Identifiable {
-    case wallpaper, widgets, settings
+    case wallpaper, automatic, widgets, settings
     var id: String { rawValue }
     var title: String {
         switch self {
         case .wallpaper: return "Wallpaper"
+        case .automatic: return "Automatic"
         case .widgets: return "Widgets"
         case .settings: return "Settings"
         }
@@ -19,6 +20,7 @@ enum AppSection: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .wallpaper: return "photo.on.rectangle"
+        case .automatic: return "clock.arrow.2.circlepath"
         case .widgets: return "rectangle.3.group"
         case .settings: return "gearshape"
         }
@@ -40,8 +42,10 @@ final class AppModel: ObservableObject {
         var deleteDownload: (SampleVideo) -> Void = { _ in }
         var removeYours: (URL) -> Void = { _ in }
         var saveSettings: (URL, WallpaperSettings) -> Void = { _, _ in }
+        var saveAutomatic: (AutomaticSettings) -> Void = { _ in }
         var togglePause: () -> Void = {}
         var next: () -> Void = {}
+        var shuffle: () -> Void = {}
         var playbackSettingsChanged: () -> Void = {}
         var useOnLockScreen: () -> Void = {}
         var restoreLockScreen: () -> Void = {}
@@ -64,6 +68,12 @@ final class AppModel: ObservableObject {
     @Published var section = AppSection.wallpaper
     /// The wallpaper of every display without one of its own.
     @Published var mainWallpaper: URL?
+    /// Shown on every display while it rains or snows, over the others.
+    @Published var weatherWallpaper: URL?
+    @Published var automatic = AutomaticSettings()
+    /// The weather last checked, if weather is on.
+    @Published var sky: Sky?
+    @Published var weatherProblem: String?
     /// Connected displays, the one with the menu bar first.
     @Published var displays: [Display] = []
     /// Displays (by key) with a wallpaper of their own.
@@ -99,7 +109,7 @@ final class AppModel: ObservableObject {
     }
 
     /// The wallpaper of the display being chosen for (or of every display).
-    var wallpaper: URL? { target.flatMap { ownWallpapers[$0] } ?? mainWallpaper }
+    var wallpaper: URL? { weatherWallpaper ?? target.flatMap { ownWallpapers[$0] } ?? mainWallpaper }
     var isVideo: Bool { wallpaper.map { !Library.isPicture($0) } ?? false }
     var wallpaperName: String? { wallpaper?.deletingPathExtension().lastPathComponent }
     /// Whether connected displays show different wallpapers.
@@ -116,10 +126,20 @@ final class AppModel: ObservableObject {
     /// Whether `file` is the wallpaper of any display, connected or not.
     func inUse(_ file: URL) -> Bool {
         let f = file.standardizedFileURL
-        return mainWallpaper?.standardizedFileURL == f || ownWallpapers.values.contains { $0.standardizedFileURL == f }
+        return [mainWallpaper, weatherWallpaper].contains { $0?.standardizedFileURL == f }
+            || ownWallpapers.values.contains { $0.standardizedFileURL == f }
     }
     func isShownHere(_ file: URL) -> Bool { wallpaper?.standardizedFileURL == file.standardizedFileURL }
     var canGoNext: Bool { yours.count + downloaded.count >= 2 }
+    /// Everything you can choose: your own files, then the downloaded samples.
+    var collection: [URL] {
+        yours + samples.compactMap { downloaded.contains($0.fileName) ? Library.samples.appendingPathComponent($0.fileName) : nil }
+    }
+    func update(automatic change: (inout AutomaticSettings) -> Void) {
+        var a = automatic
+        change(&a)
+        actions.saveAutomatic(a)
+    }
 }
 
 /// One window for the whole app. MotionWall is a menu bar app, and macOS lets a menu bar app's
@@ -176,6 +196,7 @@ struct AppWindowView: View {
         } detail: {
             switch model.section {
             case .wallpaper: WallpaperPane(model: model)
+            case .automatic: AutomaticPane(model: model)
             case .widgets: WidgetsView(store: widgets)
             case .settings: SettingsPane(model: model)
             }
@@ -278,7 +299,10 @@ struct WallpaperPane: View {
                     Text("Choose a video or picture of your own, or try a sample below.")
                         .foregroundStyle(.secondary)
                 }
-                if model.target == nil && model.displaysDiffer {
+                if model.weatherWallpaper != nil, let sky = model.sky {
+                    Text("\(sky.title), so this is your \(sky == .rain ? "rain" : "snow") wallpaper. Choosing another puts yours back until the weather changes.")
+                        .font(.callout).foregroundStyle(.secondary)
+                } else if model.target == nil && model.displaysDiffer {
                     Text("Your displays show different wallpapers. Choosing one here puts it on all of them.")
                         .font(.callout).foregroundStyle(.secondary)
                 }

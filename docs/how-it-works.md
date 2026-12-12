@@ -157,7 +157,7 @@ player or window runs, so a picture costs nothing while it's shown.
 
 `Sources/AppWindow.swift`
 
-- **One window** holds Wallpaper, Widgets and Settings, so the menu bar menu only has Pause and
+- **One window** holds Wallpaper, Automatic, Widgets and Settings, so the menu bar menu only has Pause and
   ways into it. `AppModel` is what the window shows; the app delegate owns playback, keeps the
   model up to date, and gives it the actions it can call.
 - **Full-screen apps.** MotionWall is a menu bar app, and macOS opens a menu bar app's windows
@@ -166,6 +166,30 @@ player or window runs, so a picture costs nothing while it's shown.
   that change takes effect and the app then activates with `ignoringOtherApps`, which makes
   macOS switch to the desktop Space holding the window. Closing it makes MotionWall a menu bar
   app again.
+
+## Changing the wallpaper automatically
+
+`Sources/Automatic.swift`, `Sources/AutomaticPane.swift`
+
+- **One owner.** `Automatic` owns the rules and their state; its settings are one JSON value in
+  UserDefaults (`automatic`). Wallpapers are named by their place in MotionWall's folder
+  (`Library.key(for:)`), so a removed file shows as "A removed wallpaper" instead of breaking.
+- **Shuffle** checks once a minute whether the chosen time has passed since the last change.
+  Choosing a wallpaper yourself restarts the wait. Each pick avoids the wallpaper already on that
+  display; with different wallpapers per display, each display shuffles on its own.
+- **Light and Dark** observes `NSApp.effectiveAppearance` and sets the wallpaper for all
+  displays when it changes.
+- **Weather** asks Open-Meteo's forecast API for the current WMO weather code every 30 minutes
+  (and after waking), sending the place's latitude and longitude rounded to two decimals. Codes
+  51–67, 80–82 and 95–99 count as rain, 71–77 and 85–86 as snow. The weather wallpaper is
+  `Library.weatherWallpaper`, shown on every display over your own choices without replacing
+  them, and isn't kept between launches. Choosing a wallpaper yourself sets it aside until the
+  weather changes. A failed check shows its reason in the window and retries after 5 minutes.
+- **Focus.** There's no public API for an app to read the current Focus, and Focus filters
+  (App Intents) need Xcode to build. Instead MotionWall registers the `motionwall://` URL scheme
+  and the Automatic section helps you make a Shortcuts automation that opens a link. Links only
+  switch between wallpapers you already have (`use?name=` matches a file name, any capitals),
+  so a link from any app or web page can't add, remove or download anything.
 
 ## Sample videos
 
@@ -245,4 +269,7 @@ entries (keeping any later Apple updates), and deletes its video and thumbnail.
 - **No sandbox, no admin rights.** The Lock Screen feature edits macOS's wallpaper store in your
   Library, which the App Sandbox doesn't allow. Nothing runs as administrator.
 - **Network.** HTTPS only, to GitHub and jsDelivr, for the sample list, previews and videos.
-  Each download is checked against its size and SHA-256 before it's used.
+  Each download is checked against its size and SHA-256 before it's used. With weather on,
+  also to Open-Meteo: the typed city once, then the rounded location.
+- **Links.** `motionwall://` links can switch, pause or shuffle wallpapers you already have,
+  and nothing else.

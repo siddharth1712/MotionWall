@@ -16,6 +16,7 @@ Any video, behind your desktop icons, on every display and every Space. Free and
 - **Keeps your wallpapers.** Everything you add stays in MotionWall, so you can switch back with one click, or go to the next one from the menu bar.
 - **Make each one your own:** trim a video to its best part, slow it down or speed it up, darken it, or show all of it instead of filling the screen.
 - **A different wallpaper on each display**, if you like.
+- **Changes by itself, if you want:** shuffle your wallpapers every so often, switch with Light and Dark Mode, show a rainy wallpaper while it rains, or change it with your Focus.
 - **Stays out of the way.** It pauses behind full-screen apps, while the screen is off and in Low Power Mode, and lives in the menu bar, with a Dock icon only while its window is open.
 - **Works everywhere on your Mac:** every display, every Space, and while you swipe between Spaces.
 - **Can use your video on the Lock Screen** and screen saver too (optional).
@@ -92,6 +93,25 @@ In **Settings**:
 **Good videos for a wallpaper:** 4K or 1080p, 10–60 seconds, without hard cuts.
 Slow, ambient footage looks best. Use videos you have the right to use.
 
+## Changing it automatically
+
+Open **Wallpaper…** from the menu and click **Automatic** in the sidebar.
+
+- **Shuffle** picks one of your wallpapers at random every 15 minutes, hour, 6 hours or day.
+  Turn on **Only my favourites** to shuffle just those.
+- **Light and Dark** shows one wallpaper in Light Mode and another in Dark Mode. With
+  Appearance set to Auto in System Settings, it changes in the evening.
+- **Change with the weather** shows a wallpaper you choose while it rains or snows where you
+  are, then goes back to yours. Type your city and click **Find**. If you pick another
+  wallpaper while it's raining, yours stays until the weather changes.
+- **Focus:** macOS doesn't tell apps which Focus is on, so this works through the Shortcuts
+  app. Choose a wallpaper, click **Copy Link**, and in Shortcuts make an automation for your
+  Focus that opens that link. The section shows the steps.
+
+Shortcuts and other apps can also open `motionwall://next`, `motionwall://shuffle`,
+`motionwall://pause`, `motionwall://resume` and `motionwall://use?name=Night Room`. These only
+switch between wallpapers you already have.
+
 ## Widgets
 
 Choose **Widgets…** in the menu bar, then click **+** to add one:
@@ -162,6 +182,11 @@ keeps its own choice.
 
 **Can I use a YouTube video?** Download it with a tool you trust (and have the right to use
 it), then choose the file.
+
+**Does MotionWall go online?** Only to download samples, and, if you turn on **Change with the
+weather**, to ask Open-Meteo (a free weather service) about the weather every 30 minutes. It
+sends the city you type once to find it, then only its location rounded to about 1 km. There's
+no account and no tracking.
 
 ## Build it yourself
 

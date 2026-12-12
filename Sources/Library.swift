@@ -55,11 +55,19 @@ enum Library {
 
     // MARK: settings for each wallpaper
 
-    /// Settings are kept by the file's place in MotionWall's folder ("Videos/Rain.mp4"), so your
-    /// own file and a sample with the same name each keep their own.
-    private static func settingsKey(_ file: URL) -> String {
+    /// A file's lasting name: its place in MotionWall's folder ("Videos/Rain.mp4"), so your own
+    /// file and a sample with the same name each have their own. Settings and the Automatic
+    /// rules refer to files by it.
+    static func key(for file: URL) -> String {
         let path = file.standardizedFileURL.path, root = folder.standardizedFileURL.path + "/"
         return path.hasPrefix(root) ? String(path.dropFirst(root.count)) : path
+    }
+
+    /// The file a key names, if it's still there.
+    static func file(forKey key: String?) -> URL? {
+        guard let key, !key.isEmpty else { return nil }
+        let url = key.hasPrefix("/") ? URL(fileURLWithPath: key) : folder.appendingPathComponent(key)
+        return FileManager.default.isReadableFile(atPath: url.path) ? url : nil
     }
     private static var allSettings: [String: Data] {
         get { defaults.dictionary(forKey: "wallpaperSettings") as? [String: Data] ?? [:] }
@@ -67,14 +75,14 @@ enum Library {
     }
 
     static func settings(for file: URL) -> WallpaperSettings {
-        guard let data = allSettings[settingsKey(file)],
+        guard let data = allSettings[key(for: file)],
               let saved = try? JSONDecoder().decode(WallpaperSettings.self, from: data)
         else { return WallpaperSettings(loop: defaultLoopStyle) }
         return saved.clamped
     }
 
     static func setSettings(_ settings: WallpaperSettings, for file: URL) {
-        allSettings[settingsKey(file)] = try? JSONEncoder().encode(settings.clamped)
+        allSettings[key(for: file)] = try? JSONEncoder().encode(settings.clamped)
     }
 
     // MARK: displays
@@ -99,9 +107,13 @@ enum Library {
         return URL(fileURLWithPath: path)
     }
 
-    /// The wallpaper a display shows: its own, or the one for all displays.
+    /// Shown on every display while it rains or snows, over the wallpapers you chose, which
+    /// come back afterwards. Set by `Automatic`; not kept between launches.
+    static var weatherWallpaper: URL?
+
+    /// The wallpaper a display shows: the weather's, its own, or the one for all displays.
     static func wallpaper(forDisplay key: String?) -> URL? {
-        key.flatMap { readable(displayWallpapers[$0]) } ?? currentWallpaper
+        weatherWallpaper ?? key.flatMap { readable(displayWallpapers[$0]) } ?? currentWallpaper
     }
     static func wallpaper(for screen: NSScreen) -> URL? { wallpaper(forDisplay: displayKey(screen)) }
 
@@ -109,7 +121,9 @@ enum Library {
     static var ownWallpapers: [String: URL] { displayWallpapers.compactMapValues(readable) }
 
     /// Every wallpaper set anywhere, including on displays that aren't connected now.
-    static var setWallpapers: [URL] { [currentWallpaper].compactMap { $0 } + Array(ownWallpapers.values) }
+    static var setWallpapers: [URL] {
+        [currentWallpaper, weatherWallpaper].compactMap { $0 } + Array(ownWallpapers.values)
+    }
 
     /// Makes `file` the wallpaper of one display, or of every display (`display` nil), which
     /// also drops the displays' own wallpapers.
@@ -151,6 +165,11 @@ enum Library {
         setWallpapers.contains { $0.standardizedFileURL == file.standardizedFileURL }
     }
 
+    /// The wallpaper with this name (without its extension, any capitals), for links.
+    static func named(_ name: String) -> URL? {
+        collection.first { $0.deletingPathExtension().lastPathComponent.caseInsensitiveCompare(name) == .orderedSame }
+    }
+
     /// The wallpaper after `file` for Next Wallpaper: among your favourites if you have two or
     /// more, otherwise among everything in `collection`.
     static func next(after file: URL?) -> URL? {
@@ -167,12 +186,12 @@ enum Library {
         guard file.deletingLastPathComponent().standardizedFileURL == videos.standardizedFileURL,
               !isInUse(file) else { return }
         try? FileManager.default.removeItem(at: file)
-        allSettings[settingsKey(file)] = nil
+        allSettings[key(for: file)] = nil
         pruneRendered()
     }
 
     /// Forgets the settings of a file that's gone (a deleted sample download).
-    static func forgetSettings(of file: URL) { allSettings[settingsKey(file)] = nil }
+    static func forgetSettings(of file: URL) { allSettings[key(for: file)] = nil }
 
     /// Versions before 1.5 copied a sample into `videos` like any other file and deleted it on
     /// the next change. Moves such a copy into `samples`, so it counts as downloaded.

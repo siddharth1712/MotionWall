@@ -25,6 +25,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var busyMessage: String?
     private var activity: NSObjectProtocol?
     private var widgets: WidgetOverlay?
+    /// Shuffle, light and dark, and the weather.
+    private var automatic: Automatic!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // A second copy (for example opened by hand while the login item runs) hands over and quits.
@@ -88,6 +90,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             DispatchQueue.main.async { self.showSection(.wallpaper) }
         } else {
             showWallpapers()
+        }
+        MainActor.assumeIsolated {
+            automatic = Automatic()
+            automatic.changed = { [weak self] in self?.userPaused = false; self?.showWallpapers() }
+            automatic.statusChanged = { [weak self] in self?.syncModel() }
+            automatic.start()
+        }
+    }
+
+    // MARK: links
+
+    /// motionwall:// links, for Shortcuts (for example a Focus automation) and other apps:
+    /// next, shuffle, pause, resume, and use?name=<a wallpaper's name>. They only switch between
+    /// wallpapers you already have, so a link from anywhere can't add or remove anything.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls where url.scheme?.lowercased() == "motionwall" {
+            let command = (url.host ?? url.path).lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            switch command {
+            case "next": nextWallpaper()
+            case "shuffle": MainActor.assumeIsolated { automatic.shuffle() }
+            case "pause": if !userPaused { togglePause() }
+            case "resume", "play": if userPaused { togglePause() }
+            case "use":
+                guard let name = query.first(where: { $0.name == "name" })?.value,
+                      let file = Library.named(name) else {
+                    NSLog("MotionWall: no wallpaper is named in \(url.absoluteString)")
+                    continue
+                }
+                use(file, display: nil)
+            default:
+                NSLog("MotionWall: unknown link \(url.absoluteString)")
+            }
         }
     }
     private var screensAsleep = false
@@ -261,6 +296,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             menu.addItem(disabled("No wallpaper chosen"))
         }
+        if Library.weatherWallpaper != nil, let sky = MainActor.assumeIsolated({ automatic?.sky }), sky != .clear {
+            menu.addItem(disabled("\(sky.title), so showing your \(sky == .rain ? "rain" : "snow") wallpaper"))
+        }
         if let busyMessage { menu.addItem(disabled(busyMessage)) }
         else if !renders.isEmpty { menu.addItem(disabled("Preparing the loop…")) }
         else if !showing.isEmpty, savingBattery, !userPaused { menu.addItem(disabled("Paused to save battery")) }
@@ -315,8 +353,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 deleteDownload: { [weak self] in Samples.deleteDownload($0); self?.syncModel() },
                 removeYours: { [weak self] in Library.remove($0); self?.syncModel() },
                 saveSettings: { [weak self] file, settings in self?.saveSettings(settings, for: file) },
+                saveAutomatic: { [weak self] settings in
+                    AutomaticSettings.saved = settings
+                    self?.automatic.settingsChanged()
+                    self?.syncModel()
+                },
                 togglePause: { [weak self] in self?.togglePause() },
                 next: { [weak self] in self?.nextWallpaper() },
+                shuffle: { [weak self] in MainActor.assumeIsolated { self?.automatic.shuffle() } },
                 playbackSettingsChanged: { [weak self] in self?.updatePause() },
                 useOnLockScreen: { [weak self] in self?.useOnLockScreen() },
                 restoreLockScreen: { [weak self] in self?.restoreLockScreen() },
@@ -332,6 +376,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         MainActor.assumeIsolated {
             let m = AppModel.shared
             m.mainWallpaper = Library.currentWallpaper
+            m.weatherWallpaper = Library.weatherWallpaper
+            m.automatic = AutomaticSettings.saved
+            m.sky = automatic?.sky
+            m.weatherProblem = automatic?.weatherProblem
             m.displays = NSScreen.screens.map { AppModel.Display(key: Library.displayKey($0), name: $0.localizedName) }
             if let t = m.target, !m.displays.contains(where: { $0.key == t }) { m.target = nil }
             m.ownWallpapers = Library.ownWallpapers
@@ -399,6 +447,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Makes a file in your library or a downloaded sample the wallpaper of `display` (or every
     /// display). No copying, so it's instant.
     private func use(_ file: URL, display: String?) {
+        MainActor.assumeIsolated { automatic?.userChose() }
         Library.use(file, display: display)
         userPaused = false
         showWallpapers()
@@ -413,6 +462,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Moves every display on to the next wallpaper: your favourites if you have two or more,
     /// otherwise everything you have.
     @objc private func nextWallpaper() {
+        MainActor.assumeIsolated { automatic?.userChose() }
         let own = Library.ownWallpapers
         if own.isEmpty {
             if let next = Library.next(after: Library.currentWallpaper) { use(next, display: nil) }
