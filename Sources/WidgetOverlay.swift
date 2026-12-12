@@ -39,7 +39,35 @@ struct WidgetView: View {
             headline(format(now, "d MMMM yyyy"), size: 40)
         case .text:
             headline(widget.text, size: 36)
+        case .countdown:
+            let days = Self.daysUntil(widget.countdownDate, from: now)
+            VStack(spacing: 8 * s) {
+                headline(days > 0 ? "\(days)" : (days == 0 ? "Today" : "Done"), size: 96)
+                if !widget.text.isEmpty { detail(widget.text) }
+            }
+        case .battery:
+            let battery = BatteryLevel.read()
+            VStack(spacing: 8 * s) {
+                headline(battery.map { "\($0.percent)%" } ?? "No battery", size: battery == nil ? 36 : 52)
+                if let battery { detail(battery.charging ? "Charging" : (battery.onPower ? "Plugged in" : "On battery")) }
+            }
+        case .quote:
+            headline(Self.lineOfTheDay(widget.text, now: now), size: 36)
         }
+    }
+
+    /// Whole calendar days from `now` to the day `date` falls on.
+    static func daysUntil(_ date: Date, from now: Date) -> Int {
+        let cal = Calendar.current
+        return cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: date)).day ?? 0
+    }
+
+    /// One of the lines, in order, a new one each day.
+    static func lineOfTheDay(_ text: String, now: Date) -> String {
+        let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard !lines.isEmpty else { return "" }
+        let day = Calendar.current.ordinality(of: .day, in: .era, for: now) ?? 0
+        return lines[day % lines.count]
     }
 
     private func headline(_ string: String, size: CGFloat) -> some View {

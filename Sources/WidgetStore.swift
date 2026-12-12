@@ -7,7 +7,7 @@ import CoreText
 
 struct DesktopWidget: Identifiable, Equatable, Codable {
     enum Kind: String, Codable, CaseIterable, Identifiable {
-        case dayDate, clock, date, text
+        case dayDate, clock, date, text, countdown, battery, quote
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -15,6 +15,9 @@ struct DesktopWidget: Identifiable, Equatable, Codable {
             case .clock: return "Clock"
             case .date: return "Date"
             case .text: return "Text"
+            case .countdown: return "Countdown"
+            case .battery: return "Battery"
+            case .quote: return "Line of the Day"
             }
         }
         var symbol: String {
@@ -23,6 +26,9 @@ struct DesktopWidget: Identifiable, Equatable, Codable {
             case .clock: return "clock"
             case .date: return "calendar.badge.clock"
             case .text: return "textformat"
+            case .countdown: return "hourglass"
+            case .battery: return "battery.75percent"
+            case .quote: return "quote.bubble"
             }
         }
     }
@@ -56,6 +62,8 @@ struct DesktopWidget: Identifiable, Equatable, Codable {
     var showDate = true
     var showTime = true
     var text = "Make something today."
+    /// The day a Countdown counts down to.
+    var countdownDate = Calendar.current.date(byAdding: .day, value: 30, to: Calendar.current.startOfDay(for: .now)) ?? .now
 
     init(kind: Kind) {
         self.kind = kind
@@ -64,13 +72,18 @@ struct DesktopWidget: Identifiable, Equatable, Codable {
         case .clock: y = 0.2; weight = .ultraLight; letterSpacing = 0.02; showDate = true
         case .date: y = 0.12; letterSpacing = 0.3
         case .text: y = 0.85; weight = .regular; letterSpacing = 0.05; uppercase = false
+        case .countdown: y = 0.2; weight = .ultraLight; letterSpacing = 0.1; text = "days to go"
+        case .battery: y = 0.12; weight = .light; letterSpacing = 0.2
+        case .quote:
+            y = 0.85; weight = .regular; letterSpacing = 0.05; uppercase = false
+            text = "Make something today.\nSmall steps count.\nBegin where you are."
         }
     }
 
     // Older or hand-edited files may lack newer settings; each missing one keeps its default.
     enum CodingKeys: String, CodingKey {
         case id, kind, x, y, scale, font, weight, letterSpacing, uppercase, detailFont, color, shadow, opacity,
-             use24Hour, showSeconds, showDay, showDate, showTime, text
+             use24Hour, showSeconds, showDay, showDate, showTime, text, countdownDate
     }
 
     init(from decoder: Decoder) throws {
@@ -84,7 +97,7 @@ struct DesktopWidget: Identifiable, Equatable, Codable {
         try read(.uppercase, &uppercase); try read(.detailFont, &detailFont); try read(.color, &color)
         try read(.shadow, &shadow); try read(.opacity, &opacity); try read(.use24Hour, &use24Hour)
         try read(.showSeconds, &showSeconds); try read(.showDay, &showDay); try read(.showDate, &showDate)
-        try read(.showTime, &showTime); try read(.text, &text)
+        try read(.showTime, &showTime); try read(.text, &text); try read(.countdownDate, &countdownDate)
     }
 }
 

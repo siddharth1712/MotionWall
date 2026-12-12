@@ -58,11 +58,12 @@ struct WidgetsView: View {
                                        : "Choose a widget on the left")
                 .font(.title3)
             if store.widgets.isEmpty {
-                HStack {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8) {
                     ForEach(DesktopWidget.Kind.allCases) { kind in
                         Button { selection = store.add(kind).id } label: { Label(kind.title, systemImage: kind.symbol) }
                     }
                 }
+                .frame(maxWidth: 520)
             }
             if let error = store.loadError {
                 Text("Your saved widgets couldn't be read (\(error)). Adding a widget replaces that file.")
@@ -139,6 +140,7 @@ struct WidgetEditor: View {
 
     private var hasDetailLines: Bool {
         (widget.kind == .dayDate && (widget.showDate || widget.showTime)) || (widget.kind == .clock && widget.showDate)
+            || widget.kind == .battery || (widget.kind == .countdown && !widget.text.isEmpty)
     }
 
     private var preview: some View {
@@ -168,6 +170,18 @@ struct WidgetEditor: View {
         case .text:
             TextField("Text", text: $widget.text, prompt: Text("Make something today."), axis: .vertical)
                 .lineLimit(1...4)
+        case .countdown:
+            DatePicker("Counting down to", selection: $widget.countdownDate, displayedComponents: .date)
+            TextField("Words under the number", text: $widget.text, prompt: Text("days to go"))
+            Text("Shows the days left, then Today on the day, then Done.").foregroundStyle(.secondary)
+        case .battery:
+            Text("Your battery's charge, and whether it's charging. A Mac without a battery shows No battery.")
+                .foregroundStyle(.secondary)
+        case .quote:
+            TextField("Lines", text: $widget.text, prompt: Text("One line per day"), axis: .vertical)
+                .lineLimit(3...8)
+            Text("Write one line per row. The widget shows the next one each day, then starts over.")
+                .foregroundStyle(.secondary)
         }
     }
 

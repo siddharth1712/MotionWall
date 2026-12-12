@@ -22,7 +22,8 @@ Any video, behind your desktop icons, on every display and every Space. Free and
 - **Can use your video on the Lock Screen** and screen saver too (optional).
 - **Pictures too:** any picture macOS can open (PNG, JPEG, HEIC, WebP, AVIF, RAW and more). Animated GIFs and animated PNG or WebP files move.
 - **Sample videos** to try with one click. Each downloads once, then switches instantly.
-- **Desktop widgets:** a clock, the day and date, or your own words, in any font, right on your desktop.
+- **Desktop widgets:** a clock, the day and date, a countdown, your battery, a new line of your own words each day, or any text, in any font, right on your desktop.
+- **Tells you about updates** (you can turn this off), so you don't have to look for them.
 
 Needs macOS 14 Sonoma or later, on Apple silicon or Intel.
 
@@ -89,6 +90,7 @@ In **Settings**:
 - **Pause in Low Power Mode** (on at first) and **Pause on battery power** (off at first) save battery. Low Power Mode is in System Settings › Battery.
 - **Pause for these apps** pauses the wallpaper while an app you add (a game or a video editor) is the one in front. It plays again when you switch away.
 - **Keyboard shortcuts** for Next Wallpaper, Pause or Resume and Shuffle Now, which work from any app. Click a box and press the keys, including Command, Control or Option. If another app already uses the keys, MotionWall says so and keeps the old setting. They need no extra permission.
+- **Check for updates** asks GitHub once a day whether a newer version is out, and tells you. **Check Now** asks straight away.
 - **Open at login** starts MotionWall whenever you log in.
 - **Lock Screen** also shows your video on the Lock Screen and screen saver (see below).
 
@@ -121,6 +123,9 @@ Choose **Widgets…** in the menu bar, then click **+** to add one:
 - **Day and Date:** the day in big spaced capitals, with the date and time underneath.
 - **Clock:** the time, with the date underneath if you like.
 - **Date** and **Text:** today's date, or any words you type.
+- **Countdown:** the days left until a date you choose, with your own words under the number. On the day it shows Today.
+- **Battery:** your Mac's charge, and whether it's charging. A Mac without a battery shows No battery.
+- **Line of the Day:** type one line per row, and the widget shows the next one each day.
 
 For each widget you can change the font, weight, size, letter spacing, colour, opacity and
 shadow, and switch between 12- and 24-hour time. Click **Move on Desktop**, drag your widgets
@@ -191,10 +196,16 @@ not a picture.
 **Can I use a YouTube video?** Download it with a tool you trust (and have the right to use
 it), then choose the file.
 
-**Does MotionWall go online?** Only to download samples, and, if you turn on **Change with the
-weather**, to ask Open-Meteo (a free weather service) about the weather every 30 minutes. It
-sends the city you type once to find it, then only its location rounded to about 1 km. There's
-no account and no tracking.
+**Does MotionWall go online?** Only to download samples, to ask GitHub once a day whether a
+newer MotionWall is out (turn it off with **Check for updates** in Settings), and, if you turn
+on **Change with the weather**, to ask Open-Meteo (a free weather service) about the weather
+every 30 minutes. It sends the city you type once to find it, then only its location rounded to
+about 1 km. There's no account and no tracking.
+
+**How do I update?** When a newer version is out, the menu bar menu shows **Update Available**
+and Settings shows a **Download…** button. MotionWall never downloads or installs it for you:
+quit MotionWall, download the new MotionWall.dmg, and drag MotionWall into Applications,
+replacing the old one. Your wallpapers and settings stay.
 
 ## Build it yourself
 

@@ -208,6 +208,19 @@ player or window runs, so a picture costs nothing while it's shown.
   `swiftc` build can't produce (it needs Xcode's metadata tools), so the `motionwall://` links
   described above are how Shortcuts controls MotionWall.
 
+## Update check
+
+`Sources/Updates.swift`
+
+- Once a day (a little after launch, then checked hourly in case the Mac stays awake) MotionWall
+  asks `api.github.com/repos/siddharth1712/MotionWall/releases/latest` for the newest release.
+  Drafts and pre-releases are ignored, versions are compared number by number ("1.10" is newer
+  than "1.9"), and the page it links to must be on github.com. The request carries only the
+  usual HTTP details and `MotionWall/<version>` as the user agent.
+- It only tells you (a menu item and a Settings row). It never downloads or installs anything,
+  so updating stays the drag-to-Applications step. A failed automatic check stays quiet and is
+  tried again later; **Check Now** shows its result. **Check for updates** in Settings turns it off.
+
 ## Sample videos
 
 `Sources/Samples.swift`
@@ -238,8 +251,11 @@ player or window runs, so a picture costs nothing while it's shown.
 
 - **Settings** are a list of widgets saved as JSON in
   `~/Library/Application Support/MotionWall/widgets.json`. Each widget has a kind (day and date,
-  clock, date, text), a position as a fraction of the main display, and its style. Missing keys
-  keep their defaults, so older files still load.
+  clock, date, text, countdown, battery, line of the day), a position as a fraction of the main
+  display, and its style. Missing keys keep their defaults, so older files still load. The
+  countdown counts calendar days (not 24-hour blocks); the battery widget reads the internal
+  battery through IOKit's power source API; the line of the day picks one line of the text by day
+  number, so it changes at midnight and cycles in order.
 - **Drawing.** One borderless, transparent, click-through window on the main display, one level
   above the video windows and below the desktop icons, with the same collection behaviour as the
   video. SwiftUI draws each widget with a `TimelineView` that ticks once a second.
@@ -286,7 +302,8 @@ entries (keeping any later Apple updates), and deletes its video and thumbnail.
 - **No sandbox, no admin rights.** The Lock Screen feature edits macOS's wallpaper store in your
   Library, which the App Sandbox doesn't allow. Nothing runs as administrator.
 - **Network.** HTTPS only, to GitHub and jsDelivr, for the sample list, previews and videos.
-  Each download is checked against its size and SHA-256 before it's used. With weather on,
+  Each download is checked against its size and SHA-256 before it's used. Also to
+  `api.github.com` once a day for the update check (can be turned off). With weather on,
   also to Open-Meteo: the typed city once, then the rounded location.
 - **Links.** `motionwall://` links can switch, pause or shuffle wallpapers you already have,
   and nothing else.

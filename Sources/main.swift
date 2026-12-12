@@ -22,6 +22,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var checkTimer: Timer?
     private var userPaused = false
     private var hotKeys: HotKeys!
+    /// A newer MotionWall on GitHub, once found, and how the last check went.
+    private var update: AvailableUpdate?
+    private var updateStatus: String?
+    private var checkingForUpdate = false
     /// Shown greyed out at the top of the menu while something slow runs.
     private var busyMessage: String?
     private var activity: NSObjectProtocol?
@@ -107,6 +111,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
             // A shortcut another app took since last time isn't shown as working.
+            // Once a day, a little after launch and then hourly in case the Mac stays awake.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in self?.checkForUpdate(manual: false) }
+            updateTimer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
+                self?.checkForUpdate(manual: false)
+            }
             let refused = hotKeys.start()
             if !refused.isEmpty { NSLog("MotionWall: shortcuts macOS refused: \(refused.keys.map(\.rawValue))") }
         }
@@ -293,6 +302,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return Library.pauseApps.first { $0.id == front }?.name
     }
     private var lastPausingApp: String?
+    private var updateTimer: Timer?
+
+    /// Asks GitHub whether a newer MotionWall is out. A check you ask for shows its result in Settings.
+    private func checkForUpdate(manual: Bool) {
+        guard manual || (UpdateCheck.enabled && UpdateCheck.due), !checkingForUpdate else { return }
+        checkingForUpdate = true
+        updateStatus = nil
+        syncModel()
+        Task { @MainActor in
+            defer { checkingForUpdate = false; syncModel() }
+            do {
+                update = try await UpdateCheck.fetch()
+                UpdateCheck.lastCheck = Date()
+                updateStatus = update == nil ? "You have the latest version (\(UpdateCheck.current))." : nil
+            } catch {
+                // A failed automatic check stays quiet and tries again later.
+                if manual { updateStatus = "Couldn't check for updates: \(error.localizedDescription)" }
+            }
+        }
+    }
+
+    @objc private func openUpdatePage() {
+        if let update { NSWorkspace.shared.open(update.page) }
+    }
     private let power = PowerSource()
     private var lastSavingBattery = false
 
@@ -333,6 +366,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(item("Next Wallpaper", #selector(nextWallpaper), key: "n"))
         }
         menu.addItem(.separator())
+        if let update { menu.addItem(item("Update Available: \(update.version)…", #selector(openUpdatePage))) }
         menu.addItem(item("Wallpaper…", #selector(showWallpaper), key: "o"))
         menu.addItem(item("Widgets…", #selector(showWidgets)))
         menu.addItem(item("Settings…", #selector(showSettings), key: ","))
@@ -386,6 +420,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 next: { [weak self] in self?.nextWallpaper() },
                 shuffle: { [weak self] in MainActor.assumeIsolated { self?.automatic.shuffle() } },
                 playbackSettingsChanged: { [weak self] in self?.updatePause() },
+                checkForUpdate: { [weak self] in self?.checkForUpdate(manual: true) },
+                openUpdate: { [weak self] in self?.openUpdatePage() },
                 setShortcuts: { [weak self] combos in MainActor.assumeIsolated { self?.hotKeys.set(combos) ?? [:] } },
                 useOnLockScreen: { [weak self] in self?.useOnLockScreen($0) },
                 restoreLockScreen: { [weak self] in self?.restoreLockScreen() },
@@ -417,6 +453,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                     uniquingKeysWith: { a, _ in a })
             m.savingBattery = savingBattery
             m.pausedByApp = pausingApp
+            m.update = update
+            m.updateStatus = updateStatus
+            m.checkingForUpdate = checkingForUpdate
         }
     }
 

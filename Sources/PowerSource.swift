@@ -32,3 +32,25 @@ final class PowerSource {
         return (type as String) == kIOPMBatteryPowerKey
     }
 }
+
+/// The battery's charge, for the Battery widget.
+struct BatteryLevel {
+    let percent: Int
+    let charging: Bool
+    let onPower: Bool
+
+    /// nil on a Mac without a battery.
+    static func read() -> BatteryLevel? {
+        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else { return nil }
+        for source in list {
+            guard let d = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any],
+                  d[kIOPSTypeKey] as? String == kIOPSInternalBatteryType,
+                  let current = d[kIOPSCurrentCapacityKey] as? Int, let max = d[kIOPSMaxCapacityKey] as? Int, max > 0 else { continue }
+            return BatteryLevel(percent: Int((Double(current) / Double(max) * 100).rounded()),
+                                charging: d[kIOPSIsChargingKey] as? Bool ?? false,
+                                onPower: d[kIOPSPowerSourceStateKey] as? String == kIOPSACPowerValue)
+        }
+        return nil
+    }
+}

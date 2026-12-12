@@ -47,6 +47,8 @@ final class AppModel: ObservableObject {
         var next: () -> Void = {}
         var shuffle: () -> Void = {}
         var playbackSettingsChanged: () -> Void = {}
+        var checkForUpdate: () -> Void = {}
+        var openUpdate: () -> Void = {}
         /// Saves and registers the shortcuts; returns a reason for each one that can't be used.
         var setShortcuts: ([ShortcutAction: KeyCombo]) -> [ShortcutAction: String] = { _ in [:] }
         /// nil means the wallpaper of the display with the menu bar.
@@ -106,6 +108,15 @@ final class AppModel: ObservableObject {
     }
     @Published var pauseOnBattery = Library.pauseOnBattery {
         didSet { Library.pauseOnBattery = pauseOnBattery; actions.playbackSettingsChanged() }
+    }
+    @Published var update: AvailableUpdate?
+    @Published var updateStatus: String?
+    @Published var checkingForUpdate = false
+    @Published var checkForUpdates = UpdateCheck.enabled {
+        didSet {
+            UpdateCheck.enabled = checkForUpdates
+            if checkForUpdates { actions.checkForUpdate() }
+        }
     }
     @Published var shortcuts = HotKeys.saved
     @Published var shortcutProblems: [ShortcutAction: String] = [:]
@@ -621,6 +632,27 @@ struct SettingsPane: View {
                     Text("Low Power Mode is in System Settings › Battery.")
                 }
                 Toggle("Pause on battery power", isOn: $model.pauseOnBattery)
+            }
+            Section {
+                Toggle(isOn: $model.checkForUpdates) {
+                    Text("Check for updates")
+                    Text("Asks GitHub once a day whether a newer MotionWall is out. It only tells you; it never downloads or installs anything by itself.")
+                }
+                if let update = model.update {
+                    LabeledContent("MotionWall \(update.version) is available") {
+                        Button("Download…") { model.actions.openUpdate() }
+                    }
+                }
+                LabeledContent(model.updateStatus ?? (model.checkingForUpdate ? "Checking…" : "")) {
+                    Button("Check Now") { model.actions.checkForUpdate() }.disabled(model.checkingForUpdate)
+                }
+            } header: {
+                Text("Updates")
+            } footer: {
+                if model.update != nil {
+                    Text("Quit MotionWall, download the new version and drag it into Applications, replacing the old one. Your wallpapers and settings stay.")
+                        .foregroundStyle(.secondary)
+                }
             }
             Section("General") {
                 Toggle("Open at login", isOn: Binding(get: { openAtLogin }, set: { on in
