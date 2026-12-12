@@ -16,8 +16,10 @@ struct WidgetsView: View {
                         Label(w.kind == .text ? (w.text.isEmpty ? "Text" : w.text) : w.kind.title, systemImage: w.kind.symbol)
                             .lineLimit(1)
                             .tag(w.id)
+                            .contextMenu { Button("Remove Widget", role: .destructive) { selection = w.id; remove() } }
                     }
                 }
+                .onDeleteCommand { remove() }
                 Divider()
                 HStack(spacing: 4) {
                     addMenu { Image(systemName: "plus") }
@@ -34,7 +36,15 @@ struct WidgetsView: View {
             Divider()
             Group {
                 if let i = store.widgets.firstIndex(where: { $0.id == selection }) {
-                    WidgetEditor(widget: $store.widgets[i])
+                    VStack(spacing: 0) {
+                        WidgetEditor(widget: $store.widgets[i])
+                        Divider()
+                        HStack {
+                            Spacer()
+                            Button("Remove Widget", role: .destructive) { remove() }
+                        }
+                        .padding(12)
+                    }
                 } else {
                     emptyState
                 }
