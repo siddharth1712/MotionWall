@@ -229,19 +229,28 @@ struct LockScreenInstaller {
         let choice: [String: Any] = [
             "Provider": "com.apple.wallpaper.choice.aerials", "Configuration": config, "Files": [Any](),
         ]
-        // Only Idle (Lock Screen / screen saver), in both the current and default sections. The
-        // Desktop slot is the home screen, which MotionWall's windows and desktop pictures own;
-        // changing it showed the Lock Screen video while swiping between Spaces.
-        for section in ["AllSpacesAndDisplays", "SystemDefault"] {
-            var sec = root[section] as? [String: Any] ?? ["Type": "individual"]
-            for slot in ["Idle"] {
-                var s = sec[slot] as? [String: Any] ?? [:]
-                var content = s["Content"] as? [String: Any] ?? ["EncodedOptionValues": "$null", "Shuffle": "$null"]
-                content["Choices"] = [choice]
-                s["Content"] = content
-                s["LastSet"] = Date()
-                sec[slot] = s
+        // Only the Idle slots (Lock Screen / screen saver), wherever macOS keeps one: the all-displays
+        // and default sections, and any display's or Space's own, which win over those. The Desktop
+        // slots are the home screen, which MotionWall's windows and desktop pictures own.
+        func setIdle(in node: Any) -> Any {
+            guard var dict = node as? [String: Any] else { return node }
+            for (key, value) in dict {
+                if key == "Idle", var slot = value as? [String: Any] {
+                    var content = slot["Content"] as? [String: Any] ?? ["EncodedOptionValues": "$null", "Shuffle": "$null"]
+                    content["Choices"] = [choice]
+                    slot["Content"] = content
+                    slot["LastSet"] = Date()
+                    dict[key] = slot
+                } else {
+                    dict[key] = setIdle(in: value)
+                }
             }
+            return dict
+        }
+        root = setIdle(in: root) as? [String: Any] ?? root
+        for section in ["AllSpacesAndDisplays", "SystemDefault"] where (root[section] as? [String: Any])?["Idle"] == nil {
+            var sec = root[section] as? [String: Any] ?? ["Type": "individual"]
+            sec["Idle"] = ["Content": ["Choices": [choice], "EncodedOptionValues": "$null", "Shuffle": "$null"], "LastSet": Date()] as [String: Any]
             root[section] = sec
         }
         return try PropertyListSerialization.data(fromPropertyList: root, format: format, options: 0)
