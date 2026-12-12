@@ -180,7 +180,7 @@ The build script makes `build/MotionWall.app` (Apple silicon and Intel) and, in
 
 ## Status
 
-Version 1.5.1. Tested on macOS 26 on Apple silicon. The Intel build compiles but hasn't
+Version 1.6. Tested on macOS 26 on Apple silicon. The Intel build compiles but hasn't
 been tested on an Intel Mac yet; reports are welcome in
 [Issues](https://github.com/siddharth1712/MotionWall/issues).
 
