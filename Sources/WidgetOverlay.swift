@@ -232,8 +232,16 @@ final class WidgetOverlay {
         applyMoving(store.moving)
     }
 
+    /// Hidden while the Mac is locked, so the Lock Screen shows alone.
+    private var covered = false
+    func setCovered(_ covered: Bool) {
+        self.covered = covered
+        applyMoving(store.moving)
+    }
+
     private func applyMoving(_ wantMoving: Bool) {
         guard let window else { return }
+        if covered { window.orderOut(nil); return }
         // Raising the layer while another app is full screen shows it over that app. Wait for the
         // desktop: the Space-change observer calls this again.
         let main = NSScreen.screens.first?.displayID

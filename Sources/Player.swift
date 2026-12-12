@@ -109,6 +109,12 @@ final class DesktopVideoWindow {
         }
     }
 
+    /// Takes the window off the screen while the Mac is locked, so the Lock Screen is the only
+    /// wallpaper on every display, then puts it back.
+    func setCovered(_ covered: Bool) {
+        if covered { window.orderOut(nil) } else { window.orderFrontRegardless() }
+    }
+
     func setPaused(_ paused: Bool) {
         guard paused != isPaused else { return }
         isPaused = paused

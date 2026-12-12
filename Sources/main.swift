@@ -81,6 +81,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.screensAsleep = paused; self?.updatePause()
             }
         }
+        // While the Mac is locked the Lock Screen owns every display; macOS leaves other apps'
+        // desktop-level windows showing on the second display otherwise.
+        let locks = DistributedNotificationCenter.default()
+        for (name, locked) in [("com.apple.screenIsLocked", true), ("com.apple.screenIsUnlocked", false)] {
+            locks.addObserver(forName: NSNotification.Name(name), object: nil, queue: .main) { [weak self] _ in
+                self?.screenLocked = locked; self?.updateLock(); self?.updatePause()
+            }
+        }
         // Battery saver: Low Power Mode and the power source.
         NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in
             self?.updatePause()
@@ -148,6 +156,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
     private var screensAsleep = false
+    private var screenLocked = false
+
+    private func updateLock() {
+        windows.forEach { $0.setCovered(screenLocked) }
+        MainActor.assumeIsolated { widgets?.setCovered(screenLocked) }
+    }
 
     // MARK: playback
 
@@ -244,6 +258,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         retiring += windows.filter { w in !kept.contains { $0 === w } }
         windows = kept + fresh
+        if screenLocked { updateLock() }
         if fresh.isEmpty { closeRetiring() }
         for w in fresh {
             w.onShown = { [weak self] in
@@ -277,7 +292,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let battery = savingBattery
         for w in windows {
             let behindFullScreen = Library.pauseOnlyThatDisplay ? covered.contains(w.displayID) : !covered.isEmpty
-            w.setPaused(userPaused || screensAsleep || battery || behindFullScreen || pausingApp != nil)
+            w.setPaused(userPaused || screensAsleep || screenLocked || battery || behindFullScreen || pausingApp != nil)
         }
         if pausingApp != lastPausingApp {
             lastPausingApp = pausingApp

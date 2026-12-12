@@ -229,10 +229,12 @@ struct LockScreenInstaller {
         let choice: [String: Any] = [
             "Provider": "com.apple.wallpaper.choice.aerials", "Configuration": config, "Files": [Any](),
         ]
-        // Desktop and Idle (Lock Screen / screen saver), in both the current and default sections.
+        // Only Idle (Lock Screen / screen saver), in both the current and default sections. The
+        // Desktop slot is the home screen, which MotionWall's windows and desktop pictures own;
+        // changing it showed the Lock Screen video while swiping between Spaces.
         for section in ["AllSpacesAndDisplays", "SystemDefault"] {
             var sec = root[section] as? [String: Any] ?? ["Type": "individual"]
-            for slot in ["Desktop", "Idle"] {
+            for slot in ["Idle"] {
                 var s = sec[slot] as? [String: Any] ?? [:]
                 var content = s["Content"] as? [String: Any] ?? ["EncodedOptionValues": "$null", "Shuffle": "$null"]
                 content["Choices"] = [choice]
