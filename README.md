@@ -21,7 +21,7 @@ Any video, behind your desktop icons, on every display and every Space. Free and
 - **Works everywhere on your Mac:** every display, every Space, and while you swipe between Spaces.
 - **Has a Lock Screen of its own**, chosen separately from your home screen.
 - **Pictures too:** any picture macOS can open (PNG, JPEG, HEIC, WebP, AVIF, RAW and more). Animated GIFs and animated PNG or WebP files move.
-- **Interactive wallpapers**: five built-in live wallpapers (Aurora, Ink, Ripples, Fireflies, Spectrum) that react to your mouse. Move over the desktop and they follow you; click and they respond. They're drawn live on the GPU, so they cost a bit more battery than a video.
+- **Interactive wallpapers**: five built-in live wallpapers (Lattice, Contours, Threads, Orbit, Fireflies): dark, fine-lined and minimal, and they react to your mouse. Move over the desktop and they follow you; click and they respond. They're drawn live on the GPU, so they cost a bit more battery than a video.
 - **Sample videos** to try with one click. Each downloads once, then switches instantly.
 - **Desktop widgets:** a clock, the day and date, a countdown, your battery, a new line of your own words each day, or any text, in any font, right on your desktop.
 - **Tells you about updates** (you can turn this off), so you don't have to look for them.
@@ -226,7 +226,7 @@ The build script makes `build/MotionWall.app` (Apple silicon and Intel) and, in
 
 ## Status
 
-Version 1.10.0. Tested on macOS 26 on Apple silicon. The Intel build compiles but hasn't
+Version 1.10.1. Tested on macOS 26 on Apple silicon. The Intel build compiles but hasn't
 been tested on an Intel Mac yet; reports are welcome in
 [Issues](https://github.com/siddharth1712/MotionWall/issues).
 

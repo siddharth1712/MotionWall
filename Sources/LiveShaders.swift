@@ -4,7 +4,7 @@
 
 enum LiveShaders {
     /// Bumped when a shader's look changes, so the desktop pictures made from it are made again.
-    static let version = 1
+    static let version = 2
 
     static let source = #"""
 #include <metal_stdlib>
@@ -66,118 +66,179 @@ static float4 finish(float3 col, float2 uv, float2 res, float dim) {
 }
 static float2 centered(float2 uv, float aspect) { return (uv - 0.5) * float2(aspect, 1.0); }
 
-// MARK: Aurora: slow glowing colour that leans toward the pointer and pulses where you click
+// Shared by the line and dot wallpapers: the bright ring a click sends out, at a point.
+static float clickWave(float2 p, float aspect, constant Uniforms& U, float speed, float width) {
+    float w = 0.0;
+    for (int i = 0; i < 8; i++) {
+        float4 k = U.clicks[i];
+        if (k.w < 0.5) continue;
+        float r = length(p - centered(k.xy, aspect));
+        w += exp(-pow((r - k.z * speed) / width, 2.0)) * exp(-k.z * 1.1);
+    }
+    return w;
+}
+static float3 accent(float glow, float hue) {
+    float3 base = mix(float3(0.16, 0.42, 0.62), float3(0.55, 0.92, 1.0), clamp(glow, 0.0, 1.0));
+    return hueRotate(base, hue);
+}
 
-constant float3 AURORA[5] = {
-    float3(0.32, 0.18, 0.95), float3(0.05, 0.65, 0.85), float3(0.95, 0.25, 0.60),
-    float3(0.15, 0.85, 0.55), float3(0.98, 0.55, 0.25)
-};
+// MARK: Lattice: a fine grid of points that bends around the pointer and ripples where you click
 
-fragment float4 aurora_frag(VOut in [[stage_in]], constant Uniforms& U [[buffer(0)]]) {
+fragment float4 lattice_frag(VOut in [[stage_in]], constant Uniforms& U [[buffer(0)]]) {
+    float2 res = U.a.xy; float t = U.a.z; float aspect = res.x / res.y; float px = 1.0 / res.y;
+    float2 p = centered(in.uv, aspect);
+    float2 m = centered(U.b.xy, aspect);
+    float hover = U.c.x;
+    const float cell = 0.034;
+
+    float2 dm = p - m;
+    float lens = exp(-dot(dm, dm) / 0.045) * hover;
+    float2 q = p - dm * lens * 0.42;                       // the grid swells around the pointer
+    for (int i = 0; i < 8; i++) {
+        float4 k = U.clicks[i];
+        if (k.w < 0.5) continue;
+        float2 away = p - centered(k.xy, aspect);
+        float r = length(away);
+        float wave = exp(-pow((r - k.z * 0.8) / 0.09, 2.0)) * exp(-k.z * 1.1);
+        q -= away / (r + 1e-3) * wave * 0.022;
+    }
+    q.y += sin(p.x * 3.0 + t * 0.35) * 0.003;
+
+    float2 g = q / cell;
+    float2 id = floor(g + 0.5);
+    float2 f = (g - id) * cell;
+    float2 cpos = id * cell;
+    float wave = clickWave(cpos, aspect, U, 0.8, 0.09);
+    float near = exp(-dot(cpos - m, cpos - m) / 0.05) * hover;
+    float scan = exp(-pow((cpos.y - (fract(t * 0.035) * 2.4 - 1.2)) / 0.10, 2.0)) * 0.35;
+    float twinkle = 0.5 + 0.5 * sin(t * 0.6 + hash21(id) * 40.0);
+    float energy = 0.16 + 0.10 * twinkle + scan + near * 0.9 + wave * 0.9;
+
+    float radius = px * (0.9 + energy * 1.6);
+    float dotMask = 1.0 - smoothstep(radius - px * 0.7, radius + px * 0.7, length(f));
+    // A faint plus sign on every fourth point gives the grid a measured, technical feel.
+    bool major = (int(id.x) % 4 == 0) && (int(id.y) % 4 == 0);
+    float cross = 0.0;
+    if (major) {
+        float arm = cell * 0.22;
+        float2 a = abs(f);
+        cross = (1.0 - smoothstep(px * 0.4, px * 1.2, min(a.x, a.y))) * step(max(a.x, a.y), arm) * 0.35;
+    }
+    float3 col = float3(0.008, 0.012, 0.022) + float3(0.0, 0.01, 0.02) * (1.0 - length(p));
+    col += accent(energy * 1.4, U.c.y) * (dotMask * min(energy * 1.5, 1.0) + cross);
+    col += accent(1.0, U.c.y) * 0.05 * exp(-dot(dm, dm) / 0.03) * hover;
+    return finish(col, in.uv, res, U.a.w);
+}
+
+// MARK: Contours: thin map-like lines of a slowly shifting landscape that rises under your pointer
+
+fragment float4 contours_frag(VOut in [[stage_in]], constant Uniforms& U [[buffer(0)]]) {
     float2 res = U.a.xy; float t = U.a.z; float aspect = res.x / res.y;
     float2 p = centered(in.uv, aspect);
     float2 m = centered(U.b.xy, aspect);
     float hover = U.c.x;
-    float2 w = float2(fbm(p * 1.2 + float2(t * 0.04, 0.0)), fbm(p * 1.2 + float2(5.2, t * 0.04 + 1.3))) - 0.5;
-    float2 q = p + w * 0.6;
-    float3 col = float3(0.015, 0.02, 0.06);
-    for (int i = 0; i < 5; i++) {
+    float h = fbm(p * 1.25 + float2(t * 0.012, -t * 0.008));
+    float2 dm = p - m;
+    h += hover * 0.30 * exp(-dot(dm, dm) / 0.07);
+    for (int i = 0; i < 8; i++) {
+        float4 k = U.clicks[i];
+        if (k.w < 0.5) continue;
+        float r = length(p - centered(k.xy, aspect));
+        h += exp(-pow((r - k.z * 0.7) / 0.10, 2.0)) * exp(-k.z * 1.0) * 0.10;
+    }
+    float v = h * 16.0;
+    float fw = max(fwidth(v), 1e-4);
+    float d = abs(fract(v - 0.5) - 0.5) / fw;              // distance to the nearest line, in pixels
+    float line = 1.0 - smoothstep(0.35, 1.25, d);
+    float major = (int(floor(v + 0.5)) % 4 == 0) ? 1.0 : 0.0;
+    float near = exp(-dot(dm, dm) / 0.09) * hover;
+    float strength = line * (0.16 + 0.28 * major + near * 0.7);
+    float3 col = float3(0.006, 0.010, 0.020) + float3(0.0, 0.008, 0.016) * smoothstep(-0.5, 0.5, p.y);
+    col += accent(strength * 2.2, U.c.y) * strength;
+    return finish(col, in.uv, res, U.a.w);
+}
+
+// MARK: Threads: fine horizontal lines that swell toward your pointer and roll with a shock wave on a click
+
+fragment float4 threads_frag(VOut in [[stage_in]], constant Uniforms& U [[buffer(0)]]) {
+    float2 res = U.a.xy; float t = U.a.z; float aspect = res.x / res.y; float px = 1.0 / res.y;
+    float2 p = centered(in.uv, aspect);
+    float2 m = centered(U.b.xy, aspect);
+    float hover = U.c.x;
+    const float spacing = 0.026;
+
+    float2 dm = p - m;
+    float pull = exp(-dot(dm * float2(0.7, 1.0), dm * float2(0.7, 1.0)) / 0.05) * hover;
+    float y = p.y;
+    y -= sin(p.x * 4.0 + p.y * 2.0 + t * 0.30) * 0.006;
+    y -= sin(p.x * 1.7 - t * 0.17) * 0.012;
+    y += (m.y - p.y) * pull * 0.5;                          // lines lean toward the pointer
+    for (int i = 0; i < 8; i++) {
+        float4 k = U.clicks[i];
+        if (k.w < 0.5) continue;
+        float2 away = p - centered(k.xy, aspect);
+        float r = length(away);
+        float wave = exp(-pow((r - k.z * 0.85) / 0.10, 2.0)) * exp(-k.z * 1.0);
+        y -= (away.y / (r + 1e-3)) * wave * 0.03;
+    }
+    float g = y / spacing;
+    float id = floor(g + 0.5);
+    float d = abs(g - id) * spacing;
+    float line = 1.0 - smoothstep(px * 0.5, px * 1.5, d);
+    float lineGlow = hash21(float2(id, 3.0));
+    float wave = clickWave(p, aspect, U, 0.85, 0.10);
+    float energy = 0.20 + 0.10 * lineGlow + pull * 0.85 + wave * 0.7;
+    float across = smoothstep(-0.9, 0.9, p.x);
+    float3 tint = mix(float3(0.55, 0.40, 1.0), float3(0.35, 0.90, 1.0), across);
+    float3 col = float3(0.008, 0.008, 0.02);
+    col += hueRotate(tint, U.c.y) * line * energy * (0.55 + 0.45 * across) * (1.0 - smoothstep(0.35, 0.62, abs(p.y)));
+    return finish(col, in.uv, res, U.a.w);
+}
+
+// MARK: Orbit: thin rotating rings and tick marks that turn toward your pointer and pulse on a click
+
+fragment float4 orbit_frag(VOut in [[stage_in]], constant Uniforms& U [[buffer(0)]]) {
+    float2 res = U.a.xy; float t = U.a.z; float aspect = res.x / res.y; float px = 1.0 / res.y;
+    float2 p = centered(in.uv, aspect);
+    float2 m = centered(U.b.xy, aspect);
+    float hover = U.c.x;
+    float2 c = (m / max(aspect, 1.0)) * 0.05;               // the whole thing drifts a little with the pointer
+    float2 q = p - c;
+    float r = length(q);
+    float ang = atan2(q.y, q.x);
+    float pointerAng = atan2(m.y - c.y, m.x - c.x);
+    float3 col = float3(0.006, 0.009, 0.018);
+    for (int i = 0; i < 9; i++) {
         float fi = float(i);
-        float2 c = float2(sin(t * (0.07 + 0.013 * fi) + fi * 1.9) * 0.62 * aspect,
-                          cos(t * (0.05 + 0.017 * fi) + fi * 2.7) * 0.38);
-        c += (m - c) * 0.22 * hover;                      // the colours lean toward the pointer
-        float d2 = dot(q - c, q - c);
-        col += AURORA[i] * exp(-d2 / (0.16 + 0.03 * fi)) * 0.78;
+        float radius = 0.10 + 0.085 * fi + 0.004 * sin(t * 0.3 + fi);
+        float dir = (i % 2 == 0) ? 1.0 : -1.0;
+        float a = ang + dir * (t * (0.03 + 0.012 * fi)) + fi * 1.3;
+        float d = abs(r - radius);
+        float ring = 1.0 - smoothstep(px * 0.5, px * 1.5, d);
+        // Some rings are whole, some are broken into arcs or dashes.
+        float segments = 4.0 + 5.0 * fi;
+        float dash = (i % 3 == 0) ? 1.0 : step(fract(a / 6.28318 * segments), (i % 3 == 1) ? 0.62 : 0.30);
+        // The arc nearest the pointer lights up.
+        float da = abs(atan2(sin(ang - pointerAng), cos(ang - pointerAng)));
+        float reach = exp(-da * da / 0.35) * hover * exp(-pow((r - length(m - c)) / 0.55, 2.0));
+        float rippleFromClicks = 0.0;
+        for (int k = 0; k < 8; k++) {
+            float4 ck = U.clicks[k];
+            if (ck.w < 0.5) continue;
+            rippleFromClicks += exp(-pow((radius - ck.z * 0.75) / 0.07, 2.0)) * exp(-ck.z * 0.9);
+        }
+        float e = 0.16 + 0.05 * fi / 8.0 + reach * 0.9 + rippleFromClicks * 0.9;
+        col += accent(e * 1.6, U.c.y) * ring * dash * min(e, 1.0);
     }
-    col += float3(0.85, 0.55, 1.0) * exp(-dot(q - m, q - m) / 0.03) * 0.28 * hover;
-    for (int i = 0; i < 8; i++) {
-        float4 k = U.clicks[i];
-        if (k.w < 0.5) continue;
-        float r = length(p - centered(k.xy, aspect));
-        float ring = exp(-pow((r - k.z * 0.75) / 0.10, 2.0)) * exp(-k.z * 1.1);
-        col += float3(0.7, 0.85, 1.0) * ring * 0.26;
-    }
-    col = 1.0 - exp(-col * 1.35);
-    col = hueRotate(col, U.c.y);
-    return finish(col, in.uv, res, U.a.w);
-}
-
-// MARK: Ink: dark smoke that curls around the pointer's path and blooms where you click
-
-static float3 inkRamp(float t) {
-    const float3 c1 = float3(0.20, 0.12, 0.62), c2 = float3(0.12, 0.72, 0.95), c3 = float3(1.0, 0.62, 0.88);
-    return mix(mix(c1, c2, smoothstep(0.0, 0.6, t)), c3, smoothstep(0.6, 1.0, t));
-}
-
-fragment float4 ink_frag(VOut in [[stage_in]], constant Uniforms& U [[buffer(0)]]) {
-    float2 res = U.a.xy; float t = U.a.z; float aspect = res.x / res.y;
-    float2 p = centered(in.uv, aspect);
-    float2 m = centered(U.b.xy, aspect);
-    float hover = U.c.x;
-    float d = hover * exp(-dot(p - m, p - m) / 0.012) * 0.3;
-    for (int i = 0; i < 24; i++) {
-        float4 s = U.trail[i];
-        if (s.w < 0.5) continue;
-        float2 c = centered(s.xy, aspect);
-        d += exp(-dot(p - c, p - c) / (0.0025 + 0.010 * s.z)) * exp(-s.z * 0.55) * 0.16;
-    }
-    for (int i = 0; i < 8; i++) {
-        float4 k = U.clicks[i];
-        if (k.w < 0.5) continue;
-        float r = length(p - centered(k.xy, aspect));
-        d += exp(-pow((r - k.z * 0.42) / 0.09, 2.0)) * exp(-k.z * 0.8) * 0.7;
-    }
-    float2 f = p * 2.0;
-    f += float2(fbm(f + t * 0.06), fbm(f + float2(7.3, -t * 0.05))) * (1.4 + d * 0.8);
-    float n = fbm(f + d * 1.2);
-    float v = n * 0.95 + d * 0.55;
-    float body = smoothstep(0.42, 0.95, v);
-    float ambient = smoothstep(0.22, 0.70, n) * 0.5;        // faint smoke even when nothing is happening
-    float3 bg = mix(float3(0.008, 0.012, 0.035), float3(0.03, 0.02, 0.085), in.uv.y);
-    float3 col = bg + inkRamp(clamp(v * 0.9 - 0.15, 0.0, 1.0)) * max(body, ambient) * 0.95;
-    col = hueRotate(col, U.c.y);
-    return finish(col, in.uv, res, U.a.w);
-}
-
-// MARK: Ripples: still water; rings spread from your clicks and the pointer leaves a wake
-
-static float ripplesHeight(float2 p, float aspect, float t, constant Uniforms& U) {
-    float h = 0.0;
-    for (int i = 0; i < 8; i++) {
-        float4 k = U.clicks[i];
-        if (k.w < 0.5) continue;
-        float r = length(p - centered(k.xy, aspect));
-        float x = r - k.z * 0.55;
-        h += sin(x * 46.0) * exp(-pow(x / 0.20, 2.0)) * exp(-k.z * 0.8) * 0.0065;
-    }
-    for (int i = 0; i < 24; i++) {
-        float4 s = U.trail[i];
-        if (s.w < 0.5) continue;
-        float r = length(p - centered(s.xy, aspect));
-        float x = r - s.z * 0.30;
-        h += sin(x * 70.0) * exp(-pow(x / 0.08, 2.0)) * exp(-s.z * 1.6) * 0.0016;
-    }
-    h += sin(p.x * 4.0 + t * 0.35) * 0.0012 + sin(p.y * 5.0 - t * 0.28 + p.x * 2.0) * 0.001;
-    return h;
-}
-
-fragment float4 ripples_frag(VOut in [[stage_in]], constant Uniforms& U [[buffer(0)]]) {
-    float2 res = U.a.xy; float t = U.a.z; float aspect = res.x / res.y;
-    float2 p = centered(in.uv, aspect);
-    const float e = 0.0025;
-    float dx = ripplesHeight(p + float2(e, 0), aspect, t, U) - ripplesHeight(p - float2(e, 0), aspect, t, U);
-    float dy = ripplesHeight(p + float2(0, e), aspect, t, U) - ripplesHeight(p - float2(0, e), aspect, t, U);
-    float3 n = normalize(float3(-dx * 7.0, -dy * 7.0, 2.0 * e));
-    float2 rp = p + n.xy * 0.6;                            // the water bends what's under it
-    float g = smoothstep(-0.55, 0.6, rp.y * 0.9 + 0.12 * fbm(rp * 2.0 + t * 0.03));
-    float3 deep = float3(0.01, 0.06, 0.14), shallow = float3(0.05, 0.42, 0.52);
-    float3 col = mix(deep, shallow, g);
-    float caustic = pow(fbm(rp * 5.0 + float2(t * 0.12, -t * 0.09)), 3.0);
-    col += float3(0.3, 0.8, 0.85) * caustic * 0.35 * g;
-    float3 L = normalize(float3(0.35, 0.55, 0.75));
-    float spec = pow(max(dot(reflect(-L, n), float3(0, 0, 1)), 0.0), 90.0);
-    col += float3(0.85, 0.95, 1.0) * spec * 0.9;
-    col = hueRotate(col, U.c.y);
+    // Fine tick marks just outside the outer ring, like a dial.
+    float outer = 0.10 + 0.085 * 8.0 + 0.045;
+    float cellAng = fract((ang + t * 0.01) / 6.28318 * 180.0);
+    float tickPx = min(cellAng, 1.0 - cellAng) * (6.28318 * outer / 180.0);
+    float tick = (1.0 - smoothstep(px * 0.5, px * 1.5, tickPx)) * step(abs(r - outer), 0.008);
+    col += accent(0.2, U.c.y) * tick * 0.22;
+    // A faint cross and a point at the centre.
+    float cross = (1.0 - smoothstep(px * 0.4, px * 1.2, min(abs(q.x), abs(q.y)))) * step(r, 0.05) * 0.25;
+    col += accent(0.5, U.c.y) * (cross + (1.0 - smoothstep(px * 1.2, px * 2.4, r)) * 0.6);
     return finish(col, in.uv, res, U.a.w);
 }
 
@@ -188,12 +249,11 @@ fragment float4 fireflies_frag(VOut in [[stage_in]], constant Uniforms& U [[buff
     float2 p = centered(in.uv, aspect);
     float2 m = centered(U.b.xy, aspect);
     float hover = U.c.x;
-    float3 bg = mix(float3(0.01, 0.025, 0.04), float3(0.02, 0.075, 0.075), smoothstep(-0.5, 0.6, p.y));
-    bg += float3(0.02, 0.06, 0.04) * fbm(p * 2.5 + t * 0.02) * 0.6;
+    float3 bg = mix(float3(0.006, 0.01, 0.02), float3(0.012, 0.03, 0.04), smoothstep(-0.5, 0.6, p.y));
     float3 col = bg;
     for (int layer = 0; layer < 3; layer++) {
-        float scale = 5.0 + 5.5 * float(layer);             // cells across the screen height
-        float size = 0.0085 - 0.0025 * float(layer);
+        float scale = 4.0 + 4.5 * float(layer);             // cells across the screen height
+        float size = 0.0055 - 0.0015 * float(layer);
         float2 drift = float2(0.0, t * 0.012 * (1.0 + float(layer)));
         float2 sp = (p + drift) * scale;
         float2 cell = floor(sp);
@@ -224,39 +284,11 @@ fragment float4 fireflies_frag(VOut in [[stage_in]], constant Uniforms& U [[buff
                 }
                 float dd = length(p - wp);
                 float tw = 0.55 + 0.45 * sin(t * (0.9 + h.x * 2.6) + h.y * 20.0);
-                float glow = exp(-dd * dd / (size * size)) + 0.16 * exp(-dd / (size * 5.0));
-                float3 warm = mix(float3(1.0, 0.82, 0.30), float3(0.55, 1.0, 0.55), h.x);
+                float glow = exp(-dd * dd / (size * size)) + 0.05 * exp(-dd / (size * 4.0));
+                float3 warm = mix(float3(0.45, 0.85, 1.0), float3(0.85, 0.95, 1.0), h.x);
                 col += warm * glow * tw * (0.7 + pull * 1.6 + burst * 1.5) * (1.0 - 0.18 * float(layer));
             }
         }
-    }
-    col = hueRotate(col, U.c.y);
-    return finish(col, in.uv, res, U.a.w);
-}
-
-// MARK: Spectrum: a soft colour wheel that turns toward the pointer and changes colour when you click
-
-fragment float4 spectrum_frag(VOut in [[stage_in]], constant Uniforms& U [[buffer(0)]]) {
-    float2 res = U.a.xy; float t = U.a.z; float aspect = res.x / res.y;
-    float2 p = centered(in.uv, aspect);
-    float2 m = centered(U.b.xy, aspect);
-    float hover = U.c.x;
-    // The bands lean with the pointer: its position turns them and slides their colours.
-    float ang = t * 0.025 + (U.b.x - 0.5) * 1.1 - (U.b.y - 0.5) * 0.7;
-    float2 dir = float2(cos(ang), sin(ang));
-    float2 warp = float2(fbm(p * 1.3 + t * 0.03), fbm(p * 1.3 + 9.1 - t * 0.03)) - 0.5;
-    float h = dot(p + warp * 0.55, dir) * 0.55 + t * 0.012 + hover * 0.05;
-    float k = 0.5 + 0.5 * sin(h * 3.8);
-    const float3 pink = float3(0.95, 0.30, 0.62), violet = float3(0.40, 0.22, 0.95), cyan = float3(0.12, 0.78, 0.95);
-    float3 bands = k < 0.5 ? mix(pink, violet, smoothstep(0.0, 0.5, k)) : mix(violet, cyan, smoothstep(0.5, 1.0, k));
-    float depth = smoothstep(-0.9, 0.9, dot(p, float2(-dir.y, dir.x)) + warp.x * 0.6);
-    float3 col = mix(float3(0.03, 0.03, 0.10), bands, 0.30 + 0.55 * depth);
-    col += bands * exp(-dot(p - m, p - m) / 0.06) * 0.22 * hover;
-    for (int i = 0; i < 8; i++) {
-        float4 k = U.clicks[i];
-        if (k.w < 0.5) continue;
-        float rr = length(p - centered(k.xy, aspect));
-        col += float3(1.0) * exp(-pow((rr - k.z * 0.9) / 0.07, 2.0)) * exp(-k.z * 1.2) * 0.22;
     }
     col = hueRotate(col, U.c.y);
     return finish(col, in.uv, res, U.a.w);

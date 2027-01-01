@@ -23,37 +23,38 @@ protocol DesktopWindow: AnyObject {
 extension DesktopVideoWindow: DesktopWindow {}
 
 enum LiveWallpaper: String, CaseIterable, Identifiable {
-    case aurora, ink, ripples, fireflies, spectrum
+    case lattice, contours, threads, orbit, fireflies
 
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
 
     var summary: String {
         switch self {
-        case .aurora: return "Slow glowing colour that leans toward your pointer"
-        case .ink: return "Dark smoke that curls around your pointer's path"
-        case .ripples: return "Still water: click to send rings across it"
-        case .fireflies: return "Drifting lights that gather near your pointer"
-        case .spectrum: return "A soft colour wheel that follows your pointer"
+        case .lattice: return "A fine grid of points that bends around your pointer"
+        case .contours: return "Thin map lines of a landscape that rises under your pointer"
+        case .threads: return "Hairlines that lean toward your pointer"
+        case .orbit: return "Slow rotating rings that turn toward your pointer"
+        case .fireflies: return "Tiny lights that drift and gather near your pointer"
         }
     }
 
     /// What to try, shown under the name.
     var hint: String {
         switch self {
-        case .aurora: return "Hover to pull the colours. Click for a pulse that shifts them."
-        case .ink: return "Move to draw with smoke. Click for a bloom."
-        case .ripples: return "Move for a wake. Click for big rings."
+        case .lattice: return "Hover to swell the grid. Click to send a shock wave across it."
+        case .contours: return "Hover to raise the land. Click to send a ring through it."
+        case .threads: return "Hover to pull the lines. Click for a wave."
+        case .orbit: return "Hover to light the arcs. Click to send a pulse outward."
         case .fireflies: return "Hover to call them. Click to scatter them."
-        case .spectrum: return "Hover to turn the wheel. Click to change colours."
         }
     }
 
-    /// How much of the screen's pixels are drawn; the soft ones look the same at a fraction of the cost.
+    /// How much of the screen's pixels are drawn. Thin lines need them all; the soft lights don't.
     var renderScale: CGFloat {
         switch self {
-        case .aurora, .ink, .spectrum: return 0.5
-        case .ripples, .fireflies: return 0.7
+        case .lattice, .threads, .orbit: return 1.0
+        case .contours: return 0.75
+        case .fireflies: return 0.7
         }
     }
 
@@ -73,7 +74,10 @@ enum LiveWallpaper: String, CaseIterable, Identifiable {
     static func kind(of file: URL) -> LiveWallpaper? {
         guard Library.isLive(file) else { return nil }
         let name = file.deletingPathExtension().lastPathComponent
-        return allCases.first { $0.title == name }
+        // The first version's wallpapers became these.
+        let renamed = ["Aurora": "Lattice", "Ink": "Contours", "Ripples": "Threads", "Spectrum": "Orbit"]
+        let current = renamed[name] ?? name
+        return allCases.first { $0.title == current }
     }
 }
 
