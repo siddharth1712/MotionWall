@@ -140,6 +140,9 @@ final class AppModel: ObservableObject {
         for (a, _) in shortcutProblems { shortcuts[a] = all[a] }
     }
 
+    @Published var liveMotion = Library.liveMotion {
+        didSet { Library.liveMotion = liveMotion; LiveWallpaper.motion = liveMotion }
+    }
     @Published var pauseInLowPowerMode = Library.pauseInLowPowerMode {
         didSet { Library.pauseInLowPowerMode = pauseInLowPowerMode; actions.playbackSettingsChanged() }
     }
@@ -710,6 +713,20 @@ struct SettingsPane: View {
                 Text("Keyboard shortcuts")
             } footer: {
                 Text("Work from any app. Click a box and press the keys, including Command, Control or Option. Press Delete to clear one, or Escape to cancel.")
+                    .foregroundStyle(.secondary)
+            }
+            Section {
+                LabeledContent("Motion") {
+                    HStack {
+                        Text("Calm").font(.caption).foregroundStyle(.secondary)
+                        Slider(value: $model.liveMotion, in: 0...1)
+                        Text("Lively").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            } header: {
+                Text("Interactive wallpapers")
+            } footer: {
+                Text("How much they drift and how strongly they react to your pointer and clicks. Lower is subtler.")
                     .foregroundStyle(.secondary)
             }
             Section("Battery") {

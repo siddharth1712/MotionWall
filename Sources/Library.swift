@@ -53,6 +53,11 @@ enum Library {
         get { defaults.data(forKey: "pauseApps").flatMap { try? JSONDecoder().decode([PausingApp].self, from: $0) } ?? [] }
         set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "pauseApps") }
     }
+    /// How much interactive wallpapers move and react: 0 very calm ... 1 lively.
+    static var liveMotion: Double {
+        get { defaults.object(forKey: "liveMotion") as? Double ?? 0.3 }
+        set { defaults.set(newValue, forKey: "liveMotion") }
+    }
     static var pauseInLowPowerMode: Bool {
         get { defaults.object(forKey: "pauseInLowPowerMode") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "pauseInLowPowerMode") }

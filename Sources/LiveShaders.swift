@@ -4,7 +4,7 @@
 
 enum LiveShaders {
     /// Bumped when a shader's look changes, so the desktop pictures made from it are made again.
-    static let version = 2
+    static let version = 3
 
     static let source = #"""
 #include <metal_stdlib>
@@ -65,6 +65,162 @@ static float4 finish(float3 col, float2 uv, float2 res, float dim) {
     return float4(clamp(col, 0.0, 1.0), 1.0);
 }
 static float2 centered(float2 uv, float aspect) { return (uv - 0.5) * float2(aspect, 1.0); }
+
+// MARK: Mesh: one continuous gradient of a few deep colours that bends toward your pointer
+
+fragment float4 mesh_frag(VOut in [[stage_in]], constant Uniforms& U [[buffer(0)]]) {
+    float2 res = U.a.xy; float t = U.a.z; float aspect = res.x / res.y;
+    float2 p = centered(in.uv, aspect);
+    float2 m = centered(U.b.xy, aspect);
+    float hover = U.c.x;
+    // A slow, smooth warp of the whole canvas so the colours flow instead of sliding.
+    float2 q = p;
+    q += 0.22 * float2(sin(p.y * 1.9 + t * 0.07), cos(p.x * 1.6 - t * 0.06));
+    q += 0.10 * float2(sin(q.y * 3.1 - t * 0.09 + 1.3), cos(q.x * 2.7 + t * 0.08));
+    const float3 pal[5] = {
+        float3(0.07, 0.05, 0.30),   // deep indigo
+        float3(0.42, 0.12, 0.62),   // violet
+        float3(0.04, 0.34, 0.55),   // ocean
+        float3(0.80, 0.22, 0.50),   // rose
+        float3(0.02, 0.03, 0.12)    // night
+    };
+    float3 sum = float3(0.0); float wsum = 0.0;
+    for (int i = 0; i < 5; i++) {
+        float fi = float(i);
+        float2 a = float2(sin(t * (0.045 + 0.011 * fi) + fi * 2.3) * 0.75 * aspect,
+                          cos(t * (0.037 + 0.013 * fi) + fi * 1.7) * 0.5);
+        a += (m - a) * 0.16 * hover;                           // every colour leans a little toward you
+        float d = length(q - a);
+        float w = exp(-d * d / 0.20);
+        sum += pal[i] * w; wsum += w;
+    }
+    // Your pointer is a light in the gradient: it brightens and warms whatever colour is under it.
+    float2 dm = p - m;
+    float glow = exp(-dot(dm, dm) / 0.09) * hover;
+    float3 col = sum / max(wsum, 1e-3);
+    col += float3(0.75, 0.55, 1.0) * glow * 0.22 + col * glow * 0.6;
+    for (int i = 0; i < 8; i++) {
+        float4 k = U.clicks[i];
+        if (k.w < 0.5) continue;
+        float r = length(p - centered(k.xy, aspect));
+        float ring = exp(-pow((r - k.z * 0.65) / 0.22, 2.0)) * exp(-k.z * 1.2);
+        col += col * ring * 0.9 + float3(0.25, 0.2, 0.4) * ring * 0.15;
+    }
+    col = hueRotate(col, U.c.y);
+    return finish(col, in.uv, res, U.a.w);
+}
+
+// MARK: Nebula: dense flowing gas that swirls around the pointer
+
+fragment float4 nebula_frag(VOut in [[stage_in]], constant Uniforms& U [[buffer(0)]]) {
+    float2 res = U.a.xy; float t = U.a.z; float aspect = res.x / res.y;
+    float2 p = centered(in.uv, aspect);
+    float2 m = centered(U.b.xy, aspect);
+    float hover = U.c.x;
+    float2 dm = p - m;
+    float r2 = dot(dm, dm);
+    float swirl = hover * 1.5 * exp(-r2 / 0.14);           // the gas turns around the pointer
+    float cs = cos(swirl), sn = sin(swirl);
+    float2 s = m + float2(dm.x * cs - dm.y * sn, dm.x * sn + dm.y * cs);
+    for (int i = 0; i < 8; i++) {
+        float4 k = U.clicks[i];
+        if (k.w < 0.5) continue;
+        float2 away = s - centered(k.xy, aspect);
+        float r = length(away);
+        s += away / (r + 1e-3) * exp(-pow((r - k.z * 0.6) / 0.16, 2.0)) * exp(-k.z * 1.2) * 0.05;
+    }
+    float2 f = s * 1.25;
+    float a = fbm(f + float2(t * 0.018, -t * 0.011));
+    float b = fbm(f + a * 1.9 + float2(5.2 - t * 0.014, 1.3));
+    float v = fbm(f * 1.15 + b * 2.1 + float2(t * 0.009, 3.7));
+    float body = smoothstep(0.30, 0.78, v);
+    float edge = smoothstep(0.55, 0.95, v) * smoothstep(0.35, 0.8, b);
+    float3 deep = float3(0.012, 0.014, 0.05);
+    float3 mid = float3(0.16, 0.08, 0.45);
+    float3 hot = float3(0.88, 0.34, 0.66);
+    float3 cold = float3(0.22, 0.62, 0.95);
+    float3 col = deep + mid * body * 0.9;
+    col += mix(cold, hot, smoothstep(0.3, 0.7, a)) * (edge * 0.8 + body * smoothstep(0.4, 0.9, b) * 0.22);
+    col += float3(0.5, 0.6, 1.0) * exp(-r2 / 0.05) * hover * 0.10 * (0.4 + body);
+    col = hueRotate(col, U.c.y);
+    return finish(col, in.uv, res, U.a.w);
+}
+
+// MARK: Silk: slow satin folds lit by a light that follows your pointer
+
+static float silkHeight(float2 p, float t, float2 m, float hover, float aspect, constant Uniforms& U) {
+    float2 q = p;
+    float along = q.x * 0.82 + q.y * 0.57;
+    float h = sin(along * 5.0 + 0.9 * sin(q.y * 1.6 - q.x * 0.8 + t * 0.06) + t * 0.07) * 0.5;
+    h += sin(along * 9.5 - t * 0.05 + 1.6 * sin(q.x * 1.3 + t * 0.04)) * 0.16;
+    h += sin(along * 2.2 + 2.0) * 0.3;
+    for (int i = 0; i < 8; i++) {
+        float4 k = U.clicks[i];
+        if (k.w < 0.5) continue;
+        float r = length(p - centered(k.xy, aspect));
+        h += sin((r - k.z * 0.7) * 16.0) * exp(-pow((r - k.z * 0.7) / 0.22, 2.0)) * exp(-k.z * 1.1) * 0.10;
+    }
+    return h * 0.45;
+}
+
+fragment float4 silk_frag(VOut in [[stage_in]], constant Uniforms& U [[buffer(0)]]) {
+    float2 res = U.a.xy; float t = U.a.z; float aspect = res.x / res.y;
+    float2 p = centered(in.uv, aspect);
+    float2 m = centered(U.b.xy, aspect);
+    float hover = U.c.x;
+    float e = 0.004;
+    float h = silkHeight(p, t, m, hover, aspect, U);
+    float dx = silkHeight(p + float2(e, 0), t, m, hover, aspect, U) - h;
+    float dy = silkHeight(p + float2(0, e), t, m, hover, aspect, U) - h;
+    float3 n = normalize(float3(-dx / e, -dy / e, 1.0));
+    // With no pointer the light rests up and to the left, and it eases toward you when you arrive.
+    float2 lp = mix(float2(-0.5 * aspect, 0.45), m, hover);
+    float3 L = normalize(float3(lp - p, 0.55));
+    float diff = max(dot(n, L), 0.0);
+    float3 H = normalize(L + float3(0.0, 0.0, 1.0));
+    float spec = pow(max(dot(n, H), 0.0), 35.0);
+    float3 base = mix(float3(0.05, 0.05, 0.22), float3(0.28, 0.12, 0.52), smoothstep(-0.6, 0.6, p.x + p.y * 0.5));
+    float3 col = base * (0.05 + 1.1 * pow(diff, 1.6)) + float3(0.6, 0.66, 1.0) * spec * 0.45;
+    col += float3(0.10, 0.22, 0.45) * pow(1.0 - n.z, 2.0) * 0.8;     // a soft sheen on the steep folds
+    col = hueRotate(col, U.c.y);
+    return finish(col, in.uv, res, U.a.w);
+}
+
+// MARK: Spotlight: a dark surface that a soft light follows, revealing a faint grid as it passes
+
+fragment float4 spotlight_frag(VOut in [[stage_in]], constant Uniforms& U [[buffer(0)]]) {
+    float2 res = U.a.xy; float t = U.a.z; float aspect = res.x / res.y; float px = 1.0 / res.y;
+    float2 p = centered(in.uv, aspect);
+    float2 m = centered(U.b.xy, aspect);
+    float hover = U.c.x;
+    float2 dm = p - m;
+    float r2 = dot(dm, dm);
+    // At rest a slow light drifts on its own, so the wallpaper is never empty.
+    float2 rest = float2(sin(t * 0.05) * 0.5 * aspect, cos(t * 0.037) * 0.25);
+    float2 dr = p - rest;
+    float ambient = exp(-dot(dr, dr) / 0.22) * (1.0 - hover) * 0.55;
+    float wide = exp(-r2 / 0.22) * hover;
+    float tight = exp(-r2 / 0.012) * hover;
+    float beams = pow(max(0.0, 1.0 - abs(atan2(p.x, 0.9 - p.y) - (U.b.x - 0.5) * 0.4) * 2.2), 3.0) * 0.10;
+    float3 col = mix(float3(0.012, 0.014, 0.030), float3(0.02, 0.018, 0.05), smoothstep(-0.5, 0.5, p.y));
+    col += float3(0.25, 0.18, 0.70) * (wide * 0.42 + ambient * 0.5);
+    col += float3(0.70, 0.60, 1.0) * tight * 0.30;
+    col += float3(0.25, 0.20, 0.60) * beams * (0.4 + hover);
+    // The grid only exists where the light falls.
+    const float cell = 0.08;
+    float2 g = abs(fract(p / cell + 0.5) - 0.5) * cell;
+    float grid = 1.0 - smoothstep(px * 0.5, px * 1.4, min(g.x, g.y));
+    col += float3(0.45, 0.42, 0.95) * grid * (pow(wide, 1.6) * 0.38 + ambient * 0.18);
+    for (int i = 0; i < 8; i++) {
+        float4 k = U.clicks[i];
+        if (k.w < 0.5) continue;
+        float r = length(p - centered(k.xy, aspect));
+        float ring = exp(-pow((r - k.z * 0.7) / 0.05, 2.0)) * exp(-k.z * 1.1);
+        col += float3(0.5, 0.45, 1.0) * ring * 0.28 * (1.0 + grid * 2.0);
+    }
+    col = hueRotate(col, U.c.y);
+    return finish(col, in.uv, res, U.a.w);
+}
 
 // Shared by the line and dot wallpapers: the bright ring a click sends out, at a point.
 static float clickWave(float2 p, float aspect, constant Uniforms& U, float speed, float width) {

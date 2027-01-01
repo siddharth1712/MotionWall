@@ -23,13 +23,20 @@ protocol DesktopWindow: AnyObject {
 extension DesktopVideoWindow: DesktopWindow {}
 
 enum LiveWallpaper: String, CaseIterable, Identifiable {
-    case lattice, contours, threads, orbit, fireflies
+    /// How much the wallpapers move and react, 0 (very calm) to 1 (lively). Set in Settings.
+    nonisolated(unsafe) static var motion: Double = Library.liveMotion
+
+    case mesh, nebula, silk, spotlight, lattice, contours, threads, orbit, fireflies
 
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
 
     var summary: String {
         switch self {
+        case .mesh: return "A smooth gradient that bends toward your pointer"
+        case .nebula: return "Dense flowing gas that swirls around your pointer"
+        case .silk: return "Satin folds lit by a light that follows your pointer"
+        case .spotlight: return "A soft light that reveals a faint grid as it passes"
         case .lattice: return "A fine grid of points that bends around your pointer"
         case .contours: return "Thin map lines of a landscape that rises under your pointer"
         case .threads: return "Hairlines that lean toward your pointer"
@@ -41,6 +48,10 @@ enum LiveWallpaper: String, CaseIterable, Identifiable {
     /// What to try, shown under the name.
     var hint: String {
         switch self {
+        case .mesh: return "Hover to warm and brighten the colours. Click for a soft wave."
+        case .nebula: return "Hover to stir the gas. Click for a shock that pushes it outward."
+        case .silk: return "Move to sweep the light across the folds. Click for a ripple."
+        case .spotlight: return "Move to light the grid. Click for a ring of light."
         case .lattice: return "Hover to swell the grid. Click to send a shock wave across it."
         case .contours: return "Hover to raise the land. Click to send a ring through it."
         case .threads: return "Hover to pull the lines. Click for a wave."
@@ -53,7 +64,8 @@ enum LiveWallpaper: String, CaseIterable, Identifiable {
     var renderScale: CGFloat {
         switch self {
         case .lattice, .threads, .orbit: return 1.0
-        case .contours: return 0.75
+        case .contours, .spotlight: return 0.75
+        case .mesh, .nebula, .silk: return 0.5
         case .fireflies: return 0.7
         }
     }
@@ -221,7 +233,6 @@ final class LiveWindow: NSObject, DesktopWindow, MTKViewDelegate {
     var onShown: (() -> Void)?
 
     private var last = CACurrentMediaTime()
-    private let start = CACurrentMediaTime()
     private var pointer = SIMD2<Float>(0.5, 0.5)
     private var previous = SIMD2<Float>(0.5, 0.5)
     private var hover: Float = 0
@@ -232,6 +243,7 @@ final class LiveWindow: NSObject, DesktopWindow, MTKViewDelegate {
     private var wasDown = false
     private var lastInput = CACurrentMediaTime()
     private var fps = 60
+    private var clock: Float = 0
     /// Battery settings ask for less work: draw at 20 frames a second at most.
     var savingPower = false
     private var frames = 0
@@ -325,15 +337,18 @@ final class LiveWindow: NSObject, DesktopWindow, MTKViewDelegate {
         let now = CACurrentMediaTime()
         let dt = Float(min(max(now - last, 0.001), 0.1))
         last = now
+        let m = Float(LiveWallpaper.motion)
+        let calm = 0.25 + 0.75 * m                   // 0.25 (very calm) ... 1
+        clock += dt * (0.2 + 0.8 * m)
         let frame = window.frame
         let location = NSEvent.mouseLocation
         let visible = frame.contains(location) && DesktopProbe.isDesktopVisible(at: location)
 
-        hover += ((visible ? 1 : 0) - hover) * min(1, dt * 3.5)
+        hover += ((visible ? 1 : 0) - hover) * min(1, dt * (1.5 + 2.0 * m))
         var target = pointer
         if visible {
             target = SIMD2(Float((location.x - frame.minX) / frame.width), Float((location.y - frame.minY) / frame.height))
-            pointer += (target - pointer) * min(1, dt * 9)
+            pointer += (target - pointer) * min(1, dt * (3.0 + 6.0 * m))
             if trail.last.map({ simd_distance($0.pos, pointer) > 0.004 }) ?? true {
                 trail.append((pointer, now))
                 lastInput = now
@@ -345,7 +360,7 @@ final class LiveWindow: NSObject, DesktopWindow, MTKViewDelegate {
         let down = NSEvent.pressedMouseButtons & 1 != 0
         if down, !wasDown, visible {
             clicks.append((target, now))
-            hueTarget += 0.7
+            hueTarget += 0.15 + 0.55 * m
             lastInput = now
         }
         wasDown = down
@@ -360,8 +375,8 @@ final class LiveWindow: NSObject, DesktopWindow, MTKViewDelegate {
         previous = pointer
         let uniforms = LiveGPU.uniforms(
             width: Float(view.drawableSize.width), height: Float(view.drawableSize.height),
-            time: Float(now - start), dim: Float(dim), pointer: pointer, velocity: velocity, hover: hover, hue: hue,
-            clicks: clicks.map { SIMD4($0.pos.x, $0.pos.y, Float(now - $0.born), 1) },
+            time: clock, dim: Float(dim), pointer: pointer, velocity: velocity, hover: hover * calm, hue: hue,
+            clicks: clicks.map { SIMD4($0.pos.x, $0.pos.y, Float(now - $0.born) * (0.45 + 0.55 * m), 1) },
             trail: trail.map { SIMD4($0.pos.x, $0.pos.y, Float(now - $0.born), 1) })
 
         guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
