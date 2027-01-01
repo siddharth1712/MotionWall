@@ -228,6 +228,8 @@ final class LiveWindow: NSObject, DesktopWindow, MTKViewDelegate {
     private var wasDown = false
     private var lastInput = CACurrentMediaTime()
     private var fps = 60
+    /// Battery settings ask for less work: draw at 20 frames a second at most.
+    var savingPower = false
     private var frames = 0
     private var fading = false
 
@@ -347,7 +349,7 @@ final class LiveWindow: NSObject, DesktopWindow, MTKViewDelegate {
         if clicks.count > 8 { clicks.removeFirst(clicks.count - 8) }
         hue += (hueTarget - hue) * min(1, dt * 1.5)
 
-        let wanted = now - lastInput < 4 ? 60 : 30
+        let wanted = savingPower ? 20 : (now - lastInput < 4 ? 60 : 30)
         if wanted != fps { fps = wanted; view.preferredFramesPerSecond = wanted }
 
         let velocity = (pointer - previous) / dt

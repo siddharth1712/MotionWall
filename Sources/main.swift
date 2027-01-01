@@ -305,7 +305,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let battery = savingBattery
         for w in windows {
             let behindFullScreen = Library.pauseOnlyThatDisplay ? covered.contains(w.displayID) : !covered.isEmpty
-            w.setPaused(userPaused || screensAsleep || screenLocked || battery || behindFullScreen || pausingApp != nil)
+            let hard = userPaused || screensAsleep || screenLocked || behindFullScreen || pausingApp != nil
+            if let live = w as? LiveWindow {
+                // A frozen interactive wallpaper looks broken, so saving battery slows it down instead.
+                live.savingPower = battery
+                w.setPaused(hard)
+            } else {
+                w.setPaused(hard || battery)
+            }
         }
         if pausingApp != lastPausingApp {
             lastPausingApp = pausingApp
