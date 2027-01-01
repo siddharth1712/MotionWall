@@ -14,6 +14,9 @@ enum Library {
     /// Downloaded sample videos, kept so choosing one again is instant.
     static let samples = folder.appendingPathComponent("Samples")
 
+    /// Markers for the interactive wallpapers you've chosen; see Live.swift.
+    static let live = folder.appendingPathComponent("Live")
+
     private static let defaults = UserDefaults.standard
 
     /// The wallpaper, a video or a picture: MotionWall's own copy inside `videos`, so moving or
@@ -23,6 +26,9 @@ enum Library {
               FileManager.default.isReadableFile(atPath: path) else { return nil }
         return URL(fileURLWithPath: path)
     }
+
+    /// Whether a wallpaper file is an interactive wallpaper, drawn live rather than played.
+    static func isLive(_ url: URL) -> Bool { url.pathExtension == "mwlive" }
 
     /// Whether a wallpaper file is a picture (PNG, JPEG, HEIC…) rather than a video.
     static func isPicture(_ url: URL) -> Bool {
@@ -158,8 +164,11 @@ enum Library {
     /// Your own videos and pictures, newest first. Each stays until you remove it.
     static var yours: [URL] { files(in: videos) }
 
-    /// Everything you can switch to: your own files, then the downloaded samples.
-    static var collection: [URL] { yours + files(in: samples) }
+    /// The interactive wallpapers you've chosen at least once.
+    static var liveFiles: [URL] { files(in: live).filter(isLive) }
+
+    /// Everything you can switch to: your own files, the downloaded samples, then the interactive wallpapers.
+    static var collection: [URL] { yours + files(in: samples) + liveFiles }
 
     /// Everything MotionWall keeps: your library, the downloaded samples, and every wallpaper in
     /// use. Their loop files and stills are kept too; those of anything else are removed.

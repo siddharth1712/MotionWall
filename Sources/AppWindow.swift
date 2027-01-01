@@ -97,6 +97,8 @@ final class AppModel: ObservableObject {
     @Published var downloaded: Set<String> = []
     /// Your own videos and pictures, newest first.
     @Published var yours: [URL] = []
+    /// The interactive wallpapers you've chosen at least once.
+    @Published var live: [URL] = []
     /// The settings of every file you can choose, by standardized file URL.
     @Published var settings: [URL: WallpaperSettings] = [:]
     /// Paused by the battery settings, not by you.
@@ -164,10 +166,10 @@ final class AppModel: ObservableObject {
             || ownWallpapers.values.contains { $0.standardizedFileURL == f }
     }
     func isShownHere(_ file: URL) -> Bool { wallpaper?.standardizedFileURL == file.standardizedFileURL }
-    var canGoNext: Bool { yours.count + downloaded.count >= 2 }
+    var canGoNext: Bool { yours.count + downloaded.count + live.count >= 2 }
     /// Everything you can choose: your own files, then the downloaded samples.
     var collection: [URL] {
-        yours + samples.compactMap { downloaded.contains($0.fileName) ? Library.samples.appendingPathComponent($0.fileName) : nil }
+        yours + samples.compactMap { downloaded.contains($0.fileName) ? Library.samples.appendingPathComponent($0.fileName) : nil } + live
     }
     func update(automatic change: (inout AutomaticSettings) -> Void) {
         var a = automatic
@@ -264,6 +266,14 @@ struct WallpaperPane: View {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 14)], spacing: 14) {
                             ForEach(model.yours, id: \.self) { YourCard(file: $0, model: model) }
                         }
+                    }
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Interactive wallpapers").font(.title3.weight(.semibold))
+                    Text("These are drawn live and react to your pointer and clicks. Click one to make it your wallpaper.")
+                        .foregroundStyle(.secondary)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 14)], spacing: 14) {
+                        ForEach(LiveWallpaper.allCases) { LiveCard(kind: $0, model: model) }
                     }
                 }
                 VStack(alignment: .leading, spacing: 12) {
@@ -532,6 +542,50 @@ private struct Thumbnail: View {
                 return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
             }.value
         }
+    }
+}
+
+private struct LiveCard: View {
+    let kind: LiveWallpaper
+    @ObservedObject var model: AppModel
+    @State private var hovering = false
+    @State private var preview: NSImage?
+
+    var body: some View {
+        let file = Library.live.appendingPathComponent("\(kind.title).mwlive")
+        let playing = model.isShownHere(file)
+        Button { model.actions.use(kind.ensureFile(), model.target) } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                ZStack(alignment: .top) {
+                    Color.black
+                        .aspectRatio(16 / 10, contentMode: .fit)
+                        .overlay {
+                            if let preview { Image(nsImage: preview).resizable().aspectRatio(contentMode: .fill) }
+                            else { ProgressView().controlSize(.small) }
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 9))
+                    CardBadges(playing: playing, elsewhere: model.inUse(file), favourite: model.live.contains(file) && model.settings(of: file).favourite)
+                }
+                .overlay(RoundedRectangle(cornerRadius: 9)
+                    .strokeBorder(playing ? Color.accentColor : .white.opacity(hovering ? 0.35 : 0.08), lineWidth: playing ? 2 : 1))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(kind.title).font(.headline)
+                    Text(kind.hint).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(kind.summary)
+        .contextMenu {
+            if model.live.contains(file) {
+                let favourite = model.settings(of: file).favourite
+                Button(favourite ? "Remove from Favourites" : "Add to Favourites") { model.update(file) { $0.favourite.toggle() } }
+                Button("Use as Lock Screen") { model.actions.useOnLockScreen(file) }
+            }
+        }
+        .task { preview = LiveGPU.preview(kind) }
     }
 }
 

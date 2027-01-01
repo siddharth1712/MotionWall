@@ -6,9 +6,9 @@ import ServiceManagement
 import UniformTypeIdentifiers
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    private var windows: [DesktopVideoWindow] = []
+    private var windows: [DesktopWindow] = []
     /// Replaced windows, kept until the new ones are drawing.
-    private var retiring: [DesktopVideoWindow] = []
+    private var retiring: [DesktopWindow] = []
     /// The videos on screen, by wallpaper file. A picture wallpaper is the macOS desktop picture
     /// and has no entry.
     private var showing: [URL: LoopVideo] = [:]
@@ -188,7 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             var failed: [(URL, Error)] = []
             var seen = Set<URL>()
             for file in NSScreen.screens.compactMap(Library.wallpaper(for:))
-            where !Library.isPicture(file) && seen.insert(file).inserted {
+            where !Library.isPicture(file) && !Library.isLive(file) && seen.insert(file).inserted {
                 let settings = Library.settings(for: file)
                 let ready = SmoothLoop.existing(for: file, target: target, settings: settings)
                 if let current = showing[file], current.settings == settings {
@@ -257,11 +257,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func rebuildWindows() {
         windowGeneration += 1
         let generation = windowGeneration
-        var kept: [DesktopVideoWindow] = [], fresh: [DesktopVideoWindow] = []
+        var kept: [DesktopWindow] = [], fresh: [DesktopWindow] = []
         for screen in NSScreen.screens {
-            guard let file = Library.wallpaper(for: screen), let loop = showing[file] else { continue }
-            if let w = windows.first(where: { $0.shows(loop, on: screen) }) { kept.append(w) }
-            else { fresh.append(DesktopVideoWindow(screen: screen, loop: loop)) }
+            guard let file = Library.wallpaper(for: screen) else { continue }
+            if Library.isLive(file) {
+                let settings = Library.settings(for: file)
+                if let w = windows.first(where: { ($0 as? LiveWindow)?.shows(file, settings, on: screen) == true }) { kept.append(w) }
+                else if let w = LiveWindow(screen: screen, file: file, settings: settings) { fresh.append(w) }
+            } else if let loop = showing[file] {
+                if let w = windows.first(where: { ($0 as? DesktopVideoWindow)?.shows(loop, on: screen) == true }) { kept.append(w) }
+                else { fresh.append(DesktopVideoWindow(screen: screen, loop: loop)) }
+            }
         }
         retiring += windows.filter { w in !kept.contains { $0 === w } }
         windows = kept + fresh
@@ -352,7 +358,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var lastSavingBattery = false
 
     private func updateIcon() {
-        let paused = showing.isEmpty ? Library.setWallpapers.isEmpty : windows.allSatisfy(\.isPaused)
+        let paused = windows.isEmpty ? Library.setWallpapers.isEmpty : windows.allSatisfy(\.isPaused)
         statusItem?.button?.image = Mark.menuBarImage(paused: paused)
     }
 
@@ -363,7 +369,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let screens = NSScreen.screens
         let shown = screens.map { Library.wallpaper(for: $0) }
         func label(_ file: URL) -> String {
-            (Library.isPicture(file) ? "Picture: " : "Playing: ") + file.deletingPathExtension().lastPathComponent
+            (Library.isPicture(file) ? "Picture: " : Library.isLive(file) ? "Interactive: " : "Playing: ") + file.deletingPathExtension().lastPathComponent
         }
         if Set(shown.compactMap { $0 }).count > 1 {
             for (screen, file) in zip(screens, shown) {
@@ -379,9 +385,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if let busyMessage { menu.addItem(disabled(busyMessage)) }
         else if !renders.isEmpty { menu.addItem(disabled("Preparing the loop…")) }
-        else if !showing.isEmpty, !userPaused, let app = pausingApp { menu.addItem(disabled("Paused while \(app) is in front")) }
-        else if !showing.isEmpty, savingBattery, !userPaused { menu.addItem(disabled("Paused to save battery")) }
-        if !showing.isEmpty {
+        else if !windows.isEmpty, !userPaused, let app = pausingApp { menu.addItem(disabled("Paused while \(app) is in front")) }
+        else if !windows.isEmpty, savingBattery, !userPaused { menu.addItem(disabled("Paused to save battery")) }
+        if !windows.isEmpty {
             menu.addItem(item(userPaused ? "Resume" : "Pause", #selector(togglePause), key: "p"))
         }
         if Library.collection.count >= 2 {
@@ -473,6 +479,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             m.preparingLoop = !renders.isEmpty
             m.downloaded = Set(Samples.list.compactMap { Samples.downloaded($0)?.lastPathComponent })
             m.yours = Library.yours
+            m.live = Library.liveFiles
             m.settings = Dictionary((Library.collection + Library.setWallpapers).map { ($0.standardizedFileURL, Library.settings(for: $0)) },
                                     uniquingKeysWith: { a, _ in a })
             m.savingBattery = savingBattery

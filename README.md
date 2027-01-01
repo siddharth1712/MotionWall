@@ -21,6 +21,7 @@ Any video, behind your desktop icons, on every display and every Space. Free and
 - **Works everywhere on your Mac:** every display, every Space, and while you swipe between Spaces.
 - **Has a Lock Screen of its own**, chosen separately from your home screen.
 - **Pictures too:** any picture macOS can open (PNG, JPEG, HEIC, WebP, AVIF, RAW and more). Animated GIFs and animated PNG or WebP files move.
+- **Interactive wallpapers**: five built-in live wallpapers (Aurora, Ink, Ripples, Fireflies, Spectrum) that react to your mouse. Move over the desktop and they follow you; click and they respond. They're drawn live on the GPU, so they cost a bit more battery than a video.
 - **Sample videos** to try with one click. Each downloads once, then switches instantly.
 - **Desktop widgets:** a clock, the day and date, a countdown, your battery, a new line of your own words each day, or any text, in any font, right on your desktop.
 - **Tells you about updates** (you can turn this off), so you don't have to look for them.
@@ -136,6 +137,10 @@ keeps its own copy, so the font works even if it isn't installed on your Mac.
 
 Widgets sit above the video and below your desktop icons, and clicks pass straight through
 them. They appear on your main display (the one with the menu bar).
+
+## Interactive wallpapers
+
+Open the **Wallpaper** tab and pick one from **Interactive wallpapers**. Hover to stir them, click to make them react (each click also shifts the colours). They pause when a full-screen app covers the desktop or when an app window is under your pointer, and drop to a lower frame rate when you stop moving. They can be your Lock Screen too (as a still picture, since macOS can't animate that). macOS may reveal your desktop when you click an empty spot, which is a macOS setting (System Settings > Desktop & Dock > Click wallpaper to reveal desktop).
 
 ## Lock Screen
 

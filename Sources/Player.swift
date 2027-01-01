@@ -222,6 +222,7 @@ enum DesktopStill {
     /// and kept in `Stills` (about 0.2 s for a new 4K video). A video's still is the first frame
     /// that plays. Darkened as the wallpaper is. nil if it can't be read or written.
     static func picture(for file: URL) async -> URL? {
+        if Library.isLive(file) { return await liveStill(for: file) }
         let settings = Library.settings(for: file)
         let isPicture = Library.isPicture(file)
         if isPicture && settings.dim == 0 { return file }
@@ -264,6 +265,27 @@ enum DesktopStill {
         where old != still && (old.lastPathComponent.hasPrefix(stem(file) + ".") || old.lastPathComponent.hasPrefix(stem(file) + "~")) {
             try? fm.removeItem(at: old)
         }
+        return still
+    }
+
+    /// The desktop picture of an interactive wallpaper: one quiet frame of it at the largest display's size.
+    @MainActor private static func liveStill(for file: URL) async -> URL? {
+        guard let kind = LiveWallpaper.kind(of: file), let gpu = LiveGPU.shared else { return nil }
+        let dim = Library.settings(for: file).dim
+        let name = stem(file) + "~live\(LiveShaders.version)" + (dim > 0 ? "-d\(Int((dim * 100).rounded()))" : "")
+        let fm = FileManager.default
+        try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let still = folder.appendingPathComponent(name).appendingPathExtension("png")
+        if fm.fileExists(atPath: still.path) { return still }
+        let biggest = NSScreen.screens.map { CGSize(width: $0.frame.width * $0.backingScaleFactor, height: $0.frame.height * $0.backingScaleFactor) }
+            .max { $0.width < $1.width } ?? CGSize(width: 2560, height: 1600)
+        let scale = min(1, 3840 / biggest.width)
+        guard let image = gpu.image(kind, width: Int(biggest.width * scale), height: Int(biggest.height * scale), dim: dim),
+              let dest = CGImageDestinationCreateWithURL(still as CFURL, "public.png" as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, image, nil)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        for old in (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        where old != still && (old.lastPathComponent.hasPrefix(stem(file) + "~live")) { try? fm.removeItem(at: old) }
         return still
     }
 
